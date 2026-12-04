@@ -1,0 +1,10 @@
+:root {
+  color-scheme: dark;
+  color: #edf3fc;
+  background: #111418;
+  font-family: "Outfit Variable", sans-serif;
+}
+
+html {
+  scrollbar-width: none;
+}
