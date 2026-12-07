@@ -210,6 +210,9 @@ importers:
       '@fontsource-variable/outfit':
         specifier: ^5.3.0
         version: 5.3.0
+      '@xmcl/core':
+        specifier: 2.15.1
+        version: 2.15.1(yauzl@3.4.0)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -219,6 +222,12 @@ importers:
       react-router:
         specifier: ^8.5.3
         version: 8.5.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      smol-toml:
+        specifier: ^1.9.1
+        version: 1.9.1
+      yauzl:
+        specifier: ^3.4.0
+        version: 3.4.0
     devDependencies:
       '@tailwindcss/vite':
         specifier: ^4.3.5
@@ -471,6 +480,9 @@ packages:
   '@types/node@24.19.4':
     resolution: {integrity: sha512-s04odlR3ksJrLu7QLi+pddkWLD0RmSbcP9KuWn2/ozQKAp/YgwBC/6x9kJj8yAzZnGPfxePm7zm7nysVPCRagw==}
 
+  '@types/yauzl@2.10.3':
+    resolution: {integrity: sha512-oJoftv0LSuaDZE3Le4DbKX+KS9G36NzOeSap90UIK0yMA/NhKJhqlSGtNDORNRaIbQfzjXDrQa0ytJ6mNRGz/Q==}
+
   '@vitejs/plugin-react@6.3.1':
     resolution: {integrity: sha512-kYc/mQZ8hnpFXNJXdrbm6kUbLya+V+Q5o3V2j06tR+4lVSyY9Pgx0eBw+eYTVseNUiMY2hr/3PM/EHVOYNKuHw==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -486,6 +498,16 @@ packages:
         optional: true
       oxc-transform-react:
         optional: true
+
+  '@xmcl/core@2.15.1':
+    resolution: {integrity: sha512-ldVWtFGRTnQ836oRnex3YiwCogQmy2XdKfdYz9uAoEbXofMrH/Yq/uEK593iQ9iVJa8Rlfik+LjzGAfsYzR1SQ==}
+    engines: {node: '>=20'}
+
+  '@xmcl/unzip@2.1.2':
+    resolution: {integrity: sha512-Lm/eg/e0/p+sfj/RT2QDpsBAf39DZqQ3+XvX1JXZPb64wnjwOf8CGU1WPv6BseEcJ5CMOpm0s2NyrEQD04y0UQ==}
+    engines: {node: '>=16'}
+    peerDependencies:
+      yauzl: ^2.10.0
 
   cookie-es@3.1.1:
     resolution: {integrity: sha512-UaXxwISYJPTr9hwQxMFYZ7kNhSXboMXP+Z3TRX6f1/NyaGPfuNUZOWP1pUEb75B2HjfklIYLVRfWiFZJyC6Npg==}
@@ -628,6 +650,9 @@ packages:
     cpu: [x64, arm64]
     os: [win32]
 
+  pend@1.2.0:
+    resolution: {integrity: sha512-F3asv42UuXchdzt+xXqfW1OGlVBe+mxa2mqI0pg5yAHZPvFmY3Y6drSf/GQ1A86WgWEN9Kzh/WrgKa6iGcHXLg==}
+
   picocolors@1.1.1:
     resolution: {integrity: sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==}
 
@@ -680,6 +705,10 @@ packages:
     resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
     engines: {node: '>=10'}
     hasBin: true
+
+  smol-toml@1.9.1:
+    resolution: {integrity: sha512-j7WyPdf0CJoutMzMoPLF/bVXHtKZIT9Rb4eGeEbWw8X2t5oirjPgpL+OpaENZrILYaXqYwnVH+qgUwVbl+pUJQ==}
+    engines: {node: '>= 18'}
 
   source-map-js@1.3.0:
     resolution: {integrity: sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q==}
@@ -749,6 +778,10 @@ packages:
         optional: true
       yaml:
         optional: true
+
+  yauzl@3.4.0:
+    resolution: {integrity: sha512-jIH9yLR9wqr0wOS0TpBvo/g/2UgZH5qePVbjgRliiF0BYvOZyaBknKsF+x9Iht0O6sqgnB93rCICdOZFecJuDw==}
+    engines: {node: '>=12'}
 
 snapshots:
 
@@ -916,10 +949,25 @@ snapshots:
     dependencies:
       undici-types: 7.24.6
 
+  '@types/yauzl@2.10.3':
+    dependencies:
+      '@types/node': 24.19.4
+
   '@vitejs/plugin-react@6.3.1(vite@8.4.1(@types/node@24.19.4)(jiti@2.7.0))':
     dependencies:
       '@rolldown/pluginutils': 1.1.1
       vite: 8.4.1(@types/node@24.19.4)(jiti@2.7.0)
+
+  '@xmcl/core@2.15.1(yauzl@3.4.0)':
+    dependencies:
+      '@xmcl/unzip': 2.1.2(yauzl@3.4.0)
+    transitivePeerDependencies:
+      - yauzl
+
+  '@xmcl/unzip@2.1.2(yauzl@3.4.0)':
+    dependencies:
+      '@types/yauzl': 2.10.3
+      yauzl: 3.4.0
 
   cookie-es@3.1.1: {}
 
@@ -1015,6 +1063,8 @@ snapshots:
   napi-windows-process-start-time@0.1.0:
     optional: true
 
+  pend@1.2.0: {}
+
   picocolors@1.1.1: {}
 
   picomatch@4.0.7: {}
@@ -1068,6 +1118,8 @@ snapshots:
 
   semver@7.8.6: {}
 
+  smol-toml@1.9.1: {}
+
   source-map-js@1.3.0: {}
 
   sumchecker@3.0.1:
@@ -1102,3 +1154,7 @@ snapshots:
       fsevents: 2.3.3
       jiti: 2.7.0
       napi-windows-process-start-time: 0.1.0
+
+  yauzl@3.4.0:
+    dependencies:
+      pend: 1.2.0

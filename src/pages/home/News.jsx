@@ -1,35 +1,94 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { NewsSkeleton } from "./HomeSkeleton.jsx";
+import { tdtApiOrigin, tdtWebsite } from "../../tdt-website.js";
 
-export default function News() {
-  const [verificationMessage, setVerificationMessage] = useState("");
+const fallbackImage = import.meta.env.BASE_URL + "img/banner2.webp";
+const dateFormat = new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeZone: "UTC" });
+
+function getFeaturedNews(payload) {
+  const items = Array.isArray(payload) ? payload : payload?.news;
+  if (!Array.isArray(items)) throw new Error("La API devolvió un formato inesperado.");
+
+  const [featured] = items
+    .filter((item) => typeof item?.title === "string" && item.title.trim())
+    .map((item) => ({
+      ...item,
+      timestamp: Date.parse(item.fecha ?? item.createdAt) || 0,
+    }))
+    .sort((first, second) => second.timestamp - first.timestamp);
+  return featured ?? null;
+}
+
+function NewsCard({ item }) {
+  const image = typeof item.image === "string" && item.image.trim() &&
+    URL.canParse(item.image, tdtApiOrigin)
+    ? new URL(item.image, tdtApiOrigin)
+    : null;
+  const imageSource = image && (image.protocol === "https:" || image.origin === tdtApiOrigin)
+    ? image.href : fallbackImage;
+  const [failedSource, setFailedSource] = useState("");
 
   return (
-    <section className="news-grid" aria-label="Noticias">
-      <article className="launcher-card event-card">
-        <img src={import.meta.env.BASE_URL + "img/banner2.webp"} alt="" />
-        <div className="card-content">
-          <p className="card-label event-label">Evento de comunidad · Ejemplo</p>
-          <h2>Torneo de construcción en Ciudadela Norte</h2>
-          <p>Reúne a tu comunidad y desbloquea el emblema dorado de Arquitecto.</p>
+    <a className="launcher-card event-card featured-news" href={tdtWebsite} target="_blank" rel="noreferrer">
+      <img
+        src={failedSource === imageSource ? fallbackImage : imageSource}
+        alt=""
+        onError={() => setFailedSource(imageSource)}
+      />
+      <div className="card-content">
+        <div className="news-meta">
+          <p className="card-label event-label">{item.type || "Noticia"}</p>
+          {item.timestamp !== 0 && (
+            <time dateTime={new Date(item.timestamp).toISOString()}>
+              {dateFormat.format(item.timestamp)}
+            </time>
+          )}
         </div>
-      </article>
-      <article className="launcher-card release-card">
-        <div className="card-content">
-          <p className="card-label release-label">Notas de versión · Ejemplo</p>
-          <h2>Optimización de shaders y nuevos comandos de comunidad</h2>
-          <ul>
-            <li>Menor consumo de RAM al cargar chunks.</li>
-            <li>Correcciones en solicitudes de ingreso a comunidades.</li>
-            <li>Sincronización de emblemas equipados.</li>
-          </ul>
+        <h2>{item.title}</h2>
+        {item.description && <p>{item.description}</p>}
+      </div>
+    </a>
+  );
+}
+
+export default function News() {
+  const [featured, setFeatured] = useState(undefined);
+  const [loadError, setLoadError] = useState(false);
+  const [request, setRequest] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadNews() {
+      try {
+        const payload = await window.launcher.getHomeNews();
+        if (active) setFeatured(getFeaturedNews(payload));
+      } catch {
+        if (active) setLoadError(true);
+      }
+    }
+
+    loadNews();
+    return () => { active = false; };
+  }, [request]);
+
+  function retry() {
+    setLoadError(false);
+    setRequest((previous) => previous + 1);
+  }
+
+  if (featured === undefined && !loadError) return <NewsSkeleton />;
+
+  return (
+    <section aria-label="Noticias">
+      {featured ? <NewsCard key={featured.id} item={featured} /> : (
+        <div className="launcher-card card-content">
+          <p role="status">
+            {loadError ? "No se pudieron cargar las noticias." : "Todavía no hay noticias publicadas."}
+          </p>
+          {loadError && <button className="quiet-button mt-3" type="button" onClick={retry}>Reintentar</button>}
         </div>
-        <div className="release-footer">
-          <span role="status">{verificationMessage || "Modpack pendiente de verificar"}</span>
-          <button className="quiet-button" type="button" onClick={() => setVerificationMessage("La verificación del modpack aún no está conectada.")}>
-            Verificar archivos
-          </button>
-        </div>
-      </article>
+      )}
     </section>
   );
 }

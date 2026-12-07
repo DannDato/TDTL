@@ -1,7 +1,89 @@
-import { app, BrowserWindow, clipboard, ipcMain, screen, shell } from 'electron';
+import { app, BrowserWindow, clipboard, ipcMain, net, screen, shell } from 'electron';
 import { fileURLToPath } from 'node:url';
+import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+import { getTdtWebsite, parseTdtApiBase } from './src/tdt-config.js';
+import { createTdtAuth } from './tdt-auth.js';
+import { createSessionStore } from './tdt-session-store.js';
+import { authorizeInBrowser } from './tdt-web-auth.js';
+import { createInstallation } from './tdt-installation.js';
 
-ipcMain.handle('launcher:copy-server', () => clipboard.writeText('play.tierradetodos.net'));
+const envPath = fileURLToPath(new URL('./.env', import.meta.url));
+if (existsSync(envPath)) process.loadEnvFile(envPath);
+
+const apiUrl = parseTdtApiBase(process.env.VITE_TDT_API_BASE_URL);
+const apiBase = apiUrl.href.replace(/\/+$/, '');
+const website = getTdtWebsite(apiUrl, process.env.VITE_TDT_WEBSITE_URL);
+const devUrl = 'http://localhost:5175';
+const builtPage = new URL('./dist/index.html', import.meta.url);
+const loadBuilt = app.isPackaged || process.argv.includes('--built');
+
+async function requestTdt(path, { headers, json, signal } = {}) {
+  const timeout = AbortSignal.timeout(10000);
+  const response = await net.fetch(`${apiBase}${path}`, {
+    method: json ? 'POST' : 'GET',
+    headers: json ? { ...headers, 'Content-Type': 'application/json' } : headers,
+    body: json ? JSON.stringify(json) : undefined,
+    redirect: 'error',
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const error = new Error(typeof data?.message === 'string' ? data.message : `La API de TierraDeTodos respondió con ${response.status}.`);
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+ipcMain.handle('launcher:home-settings', async () => {
+  const data = await requestTdt('/system/public-settings?keys=features.home');
+  return data?.config?.['features.home']?.showSections === true;
+});
+
+ipcMain.handle('launcher:home-news', () => requestTdt('/home/news'));
+
+const { requestAuthenticated, ...auth } = createTdtAuth(requestTdt, createSessionStore(apiBase), (exchange, signal) =>
+  authorizeInBrowser({ website, open: (url) => shell.openExternal(url), exchange, signal }));
+
+const installation = createInstallation({
+  root: join(app.getPath('userData'), 'installation', createHash('sha256').update(apiBase).digest('hex').slice(0, 16)),
+  apiOrigin: apiUrl.origin,
+  getManifest: (profile, signal) => requestAuthenticated(`/launcher/game-versions/${profile}/manifest`, signal),
+  fetchPackage: (url, options) => net.fetch(url, options),
+  onChange: (status) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (isLauncherUrl(win.webContents.getURL())) win.webContents.send('launcher:installation:status', status);
+    }
+  },
+});
+
+function isLauncherUrl(address) {
+  if (!URL.canParse(address)) return false;
+  const url = new URL(address);
+  url.hash = '';
+  return loadBuilt ? url.href === builtPage.href : url.origin === devUrl;
+}
+
+function handleLauncherCall(channel, handler) {
+  ipcMain.handle(channel, (event, ...args) => {
+    const frame = event.senderFrame;
+    if (!frame || frame.parent || !isLauncherUrl(frame.url)) {
+      throw new Error('Origen de la solicitud inválido.');
+    }
+    return handler(...args);
+  });
+}
+
+for (const [action, handler] of Object.entries(auth)) {
+  handleLauncherCall(`launcher:auth:${action}`, action === 'logout' ? async () => {
+    await installation.cancel();
+    return handler();
+  } : handler);
+}
+
+handleLauncherCall('launcher:installation:sync', (profile) => installation.start(profile));
 
 //creamos la ventana
 const createWindow = () => {
@@ -19,25 +101,43 @@ const createWindow = () => {
     icon: fileURLToPath(new URL('./public/img/cubo.webp', import.meta.url)),
   })
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (URL.canParse(url) && new URL(url).protocol === 'https:') {
-      shell.openExternal(url).catch(console.error)
+    if (URL.canParse(url)) {
+      const destination = new URL(url);
+      if (destination.protocol === 'https:' || destination.origin === website) {
+        shell.openExternal(destination.href).catch(console.error)
+      }
     }
     return { action: 'deny' }
   })
-  if (app.isPackaged || process.argv.includes('--built')) {
-    return win.loadFile(fileURLToPath(new URL('./dist/index.html', import.meta.url)))
+  win.webContents.on('will-navigate', (event, url) => {
+    if (!isLauncherUrl(url)) event.preventDefault();
+  });
+  if (loadBuilt) {
+    return win.loadFile(fileURLToPath(builtPage))
   }
-  // win.removeMenu();  
-  return win.loadURL('http://localhost:5175')
+
+  // win.removeMenu();
+  return win.loadURL(devUrl)
+
 }
 
 //ejecutamos la ventana cuando esté listo
-app.whenReady().then(() => {
-  createWindow()
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+if (app.requestSingleInstanceLock()) {
+  app.on('second-instance', () => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.focus();
   })
-})
+  app.whenReady().then(() => {
+    createWindow()
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    })
+  })
+} else {
+  app.quit();
+}
 
 //_______________EVENTOS___________________
 
