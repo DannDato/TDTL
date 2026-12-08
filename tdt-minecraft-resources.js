@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, rename, rm } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { MinecraftFolder, Version } from '@xmcl/core';
 import { downloadFile, getSafeParts } from './tdt-package-files.js';
@@ -41,8 +41,8 @@ async function ensureFile(file, descriptor, fetchPackage, signal) {
   const present = await existingSize(file);
   const size = descriptor?.size;
   const checksum = descriptor?.sha1;
-  const hasSize = Number.isSafeInteger(size) && size > 0;
-  if (present > 0 && (!hasSize || present === size)) return;
+  const hasSize = Number.isSafeInteger(size) && size >= 0;
+  if (hasSize ? present === size : present > 0) return;
   if (!descriptor?.url || !sha1Pattern.test(checksum ?? '') || !hasSize) {
     throw new Error('Falta una dependencia que el instalador de Forge debía preparar.');
   }
@@ -70,9 +70,18 @@ export async function prepareMinecraftResources({ resourcePath, forge, fetchPack
       redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
     });
     if (!response.ok) throw new Error('No se pudo obtener el perfil base de Minecraft.');
-    const size = Number(response.headers.get('content-length'));
-    await response.body?.cancel();
-    await ensureFile(versionFile, { ...release, size }, fetchPackage, signal);
+    const contents = Buffer.from(await response.arrayBuffer());
+    if (createHash('sha1').update(contents).digest('hex') !== release.sha1.toLowerCase()) {
+      throw new Error('El perfil de Minecraft no coincide con su manifiesto oficial.');
+    }
+    await mkdir(dirname(versionFile), { recursive: true });
+    const temporary = `${versionFile}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(temporary, contents, { flag: 'wx' });
+      await rename(temporary, versionFile);
+    } finally {
+      await rm(temporary, { force: true });
+    }
   }
 
   const version = await Version.parse(folder, forge.id);
@@ -97,7 +106,7 @@ export async function prepareMinecraftResources({ resourcePath, forge, fetchPack
     add(folder.getAsset(hash), { url: `https://resources.download.minecraft.net/${hash.slice(0, 2)}/${hash}`, sha1: hash, size });
   }
 
-  const tasks = [...downloads];
+  const tasks = [...downloads].reverse();
   const cancellation = new AbortController();
   const downloadSignal = AbortSignal.any([signal, cancellation.signal]);
   let completed = 0;

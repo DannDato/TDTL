@@ -1,11 +1,10 @@
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { once } from 'node:events';
-import { lstat, mkdir, rename } from 'node:fs/promises';
+import { lstat, mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Readable, Transform } from 'node:stream';
-import { setTimeout as delay } from 'node:timers/promises';
 import yauzl from 'yauzl';
 
 const maxExtractedBytes = 32 * 1024 ** 3;
@@ -22,29 +21,20 @@ export async function downloadFile(fetchPackage, url, file, artifact, signal, on
   const meter = new Transform({
     transform(chunk, _, callback) {
       bytes += chunk.length;
-      if (bytes > artifact.sizeBytes) return callback(new Error('El archivo supera el tamaño publicado.'));
+      if (bytes > artifact.sizeBytes) {
+        return callback(new Error(`La descarga supera los ${artifact.sizeBytes} bytes indicados en el manifiesto.`));
+      }
       hash?.update(chunk);
       onProgress(bytes);
       callback(null, chunk);
     },
   });
   await pipeline(Readable.fromWeb(response.body), meter, createWriteStream(file, { flags: 'wx' }), { signal });
-  if (bytes !== artifact.sizeBytes) throw new Error('El archivo no coincide con el tamaño publicado.');
+  if (bytes !== artifact.sizeBytes) {
+    throw new Error(`Se descargaron ${bytes} bytes. El manifiesto indica ${artifact.sizeBytes}.`);
+  }
   if (hash && hash.digest('hex') !== artifact.checksum.toLowerCase()) {
     throw new Error('La descarga no coincide con el archivo oficial publicado.');
-  }
-}
-
-export async function movePackage(source, destination, signal) {
-  for (let attempt = 0; ; attempt++) {
-    signal.throwIfAborted();
-    try {
-      await rename(source, destination);
-      return;
-    } catch (error) {
-      if (attempt === 6 || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error;
-      await delay(50 * 2 ** attempt, undefined, { signal });
-    }
   }
 }
 

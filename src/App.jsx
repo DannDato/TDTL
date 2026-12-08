@@ -5,15 +5,16 @@ import InstallationStatus from "./pages/home/InstallationStatus.jsx";
 import News from "./pages/home/News.jsx";
 import { NewsSkeleton } from "./pages/home/HomeSkeleton.jsx";
 import Login from "./pages/auth/Login.jsx";
+import Settings from "./pages/settings/Settings.jsx";
 
 function PublicHomeSections() {
-  const { showSections, installation } = useOutletContext();
+  const { showSections, installation, gameActive } = useOutletContext();
 
   return (
     <div className="news-grid">
       {showSections === null && <NewsSkeleton label="Cargando el inicio…" />}
       {showSections === true && <News />}
-      <InstallationStatus {...installation} />
+      <InstallationStatus {...installation} gameActive={gameActive} />
     </div>
   );
 }
@@ -50,12 +51,7 @@ export default function App() {
               <p>Tu progreso aparecerá cuando el launcher se conecte a tu sesión web.</p>
             </section>
           } />
-          <Route path="ajustes" element={
-            <section className="launcher-card card-content">
-              <h2>Ajustes</h2>
-              <p>Requisitos del modpack de referencia: 6 GB de RAM y Java 21.</p>
-            </section>
-          } />
+          <Route path="ajustes" element={<Settings />} />
           <Route path="*" element={
             <section className="launcher-card card-content">
               <h2>Pantalla no encontrada</h2>

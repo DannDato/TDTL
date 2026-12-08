@@ -12,6 +12,16 @@ contextBridge.exposeInMainWorld('launcher', {
   resendAccessCode: () => ipcRenderer.invoke('launcher:auth:resend'),
   logout: () => ipcRenderer.invoke('launcher:auth:logout'),
   syncInstallation: (profile) => ipcRenderer.invoke('launcher:installation:sync', profile),
+  inspectInstallation: (profile) => ipcRenderer.invoke('launcher:installation:inspect', profile),
+  listInstallations: () => ipcRenderer.invoke('launcher:installation:list'),
+  removeInstallation: (profile) => ipcRenderer.invoke('launcher:installation:remove', profile),
+  playGame: (profile) => ipcRenderer.invoke('launcher:game:play', profile),
+  getGameStatus: () => ipcRenderer.invoke('launcher:game:get-status'),
+  onGameStatus: (callback) => {
+    const listener = (_, status) => callback(status);
+    ipcRenderer.on('launcher:game:status', listener);
+    return () => ipcRenderer.removeListener('launcher:game:status', listener);
+  },
   onInstallationStatus: (callback) => {
     const listener = (_, status) => callback(status);
     ipcRenderer.on('launcher:installation:status', listener);

@@ -1,0 +1,20 @@
+appId: com.dannprod.tdtl
+productName: TDTL
+directories:
+  output: release
+files:
+  - dist/**/*
+  - main.js
+  - preload.cjs
+  - tdt-*.js
+  - src/tdt-config.js
+  - src/installation-profiles.js
+  - public/img/cubo.webp
+  - '!**/.env*'
+win:
+  target: nsis
+  artifactName: 'TDTL-Setup-${version}.${ext}'
+nsis:
+  oneClick: false
+  perMachine: true
+  include: build/installer.nsh

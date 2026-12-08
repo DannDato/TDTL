@@ -12,7 +12,7 @@
   position: relative;
   isolation: isolate;
   display: flex;
-  min-height: clamp(250px, 33.8vw, 430px);
+  min-height: clamp(250px, 33.8vw, 330px);
   flex-direction: column;
   justify-content: space-between;
   gap: 48px;
@@ -105,12 +105,12 @@
   gap: 9px;
   min-width: 133px;
   min-height: 40px;
-  background: #6195dc;
-  color: #0a1e37;
+  background: #386bb4;
+  color: #fff;
 }
 
-.launch-button:hover {
-  background: #81b1ed;
+.launch-button:not(:disabled):hover {
+  background: #2f5e9f;
 }
 .launch-button:active {
   transform: translate(0px, 2px);
@@ -137,8 +137,9 @@
 
 
 .launcher-toolbar {
-  margin: clamp(14px, 2.4vw, 32px) 0 12px;
-  flex-wrap: wrap;
+  margin: 15px 0px 15px 0px;
+  display: flex;
+  justify-content: center;
 }
 
 .launcher-toolbar nav {
@@ -213,6 +214,26 @@
 [data-status="downloading"] .installation-dot, [data-status="installing"] .installation-dot { background: #6195dc; }
 [data-status="error"] .installation-dot { background: #f3a5a5; }
 [data-status="current"] .installation-dot { background: var(--teal); }
+
+.settings-installations { display: grid; justify-items: start; gap: 12px; }
+.settings-installations h3 { margin: 6px 0 0; font-weight: 700; }
+.settings-installation-list {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  width: min(100%, 42rem); gap: 8px; padding: 0; margin: 0;
+}
+.settings-installation-list li, .settings-actions {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+}
+.settings-installation-list li { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #242424; }
+.settings-installation-list li p { font-size: .75rem; }
+.settings-trash { min-width: 32px; min-height: 32px; padding: 6px; display: grid; place-items: center; }
+.settings-remove, .settings-error { color: #f3a5a5; }
+.settings-remove:disabled { opacity: .5; cursor: not-allowed; }
+.settings-confirm {
+  position: fixed; inset: 0; margin: auto; width: min(420px, calc(100% - 28px)); color: inherit;
+}
+.settings-confirm::backdrop { background: rgb(0 0 0 / .64); }
+.settings-actions { justify-content: flex-end; margin-top: 16px; }
 
 .news-meta {
   display: flex;
@@ -302,6 +323,10 @@
 }
 
 @media (max-width: 580px) {
+  .hero-content { flex-direction: column; }
+  .hero-actions { justify-content: flex-start; }
+  .launch-button { max-width: 100%; }
+
   .news-grid {
     grid-template-columns: 1fr;
   }

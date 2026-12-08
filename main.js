@@ -1,13 +1,13 @@
-import { app, BrowserWindow, clipboard, ipcMain, net, screen, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, net, screen, shell } from 'electron';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join } from 'node:path';
 import { getTdtWebsite, parseTdtApiBase } from './src/tdt-config.js';
 import { createTdtAuth } from './tdt-auth.js';
 import { createSessionStore } from './tdt-session-store.js';
 import { authorizeInBrowser } from './tdt-web-auth.js';
 import { createInstallation } from './tdt-installation.js';
+import { locateInstallation } from './tdt-installation-location.js';
 
 const envPath = fileURLToPath(new URL('./.env', import.meta.url));
 if (existsSync(envPath)) process.loadEnvFile(envPath);
@@ -47,14 +47,20 @@ ipcMain.handle('launcher:home-news', () => requestTdt('/home/news'));
 const { requestAuthenticated, ...auth } = createTdtAuth(requestTdt, createSessionStore(apiBase), (exchange, signal) =>
   authorizeInBrowser({ website, open: (url) => shell.openExternal(url), exchange, signal }));
 
-const installation = createInstallation({
-  root: join(app.getPath('userData'), 'installation', createHash('sha256').update(apiBase).digest('hex').slice(0, 16)),
+let installation;
+const createInstallationService = (root) => createInstallation({
+  root,
   apiOrigin: apiUrl.origin,
   getManifest: (profile, signal) => requestAuthenticated(`/launcher/game-versions/${profile}/manifest`, signal),
   fetchPackage: (url, options) => net.fetch(url, options),
   onChange: (status) => {
     for (const win of BrowserWindow.getAllWindows()) {
       if (isLauncherUrl(win.webContents.getURL())) win.webContents.send('launcher:installation:status', status);
+    }
+  },
+  onGameChange: (status) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (isLauncherUrl(win.webContents.getURL())) win.webContents.send('launcher:game:status', status);
     }
   },
 });
@@ -84,6 +90,15 @@ for (const [action, handler] of Object.entries(auth)) {
 }
 
 handleLauncherCall('launcher:installation:sync', (profile) => installation.start(profile));
+handleLauncherCall('launcher:installation:inspect', (profile) => installation.inspect(profile));
+handleLauncherCall('launcher:installation:list', () => installation.list());
+handleLauncherCall('launcher:installation:remove', (profile) => installation.remove(profile));
+handleLauncherCall('launcher:game:get-status', () => installation.getGameStatus());
+handleLauncherCall('launcher:game:play', async (profile) => {
+  const user = await auth.getUser();
+  if (!user) throw new Error('Inicia sesión en TierraDeTodos para jugar.');
+  return installation.play(user.username, profile);
+});
 
 //creamos la ventana
 const createWindow = () => {
@@ -116,7 +131,7 @@ const createWindow = () => {
     return win.loadFile(fileURLToPath(builtPage))
   }
 
-  // win.removeMenu();
+  win.removeMenu();
   return win.loadURL(devUrl)
 
 }
@@ -129,11 +144,18 @@ if (app.requestSingleInstanceLock()) {
     if (win.isMinimized()) win.restore();
     win.focus();
   })
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
+    const scope = createHash('sha256').update(apiBase).digest('hex').slice(0, 16);
+    const root = await locateInstallation(app.getPath('userData'), scope);
+    installation = createInstallationService(root);
     createWindow()
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })
+  }).catch((error) => {
+    console.error('No se pudo preparar el almacenamiento de TDTL:', error);
+    dialog.showErrorBox('TDTL', 'No se pudo preparar el almacenamiento del juego. Ejecuta el instalador de TDTL y vuelve a abrir el launcher.');
+    app.quit();
   })
 } else {
   app.quit();

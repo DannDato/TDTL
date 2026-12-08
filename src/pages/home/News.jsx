@@ -82,7 +82,7 @@ export default function News() {
   return (
     <section aria-label="Noticias">
       {featured ? <NewsCard key={featured.id} item={featured} /> : (
-        <div className="launcher-card card-content">
+        <div className="launcher-card card-content h-full">
           <p role="status">
             {loadError ? "No se pudieron cargar las noticias." : "Todavía no hay noticias publicadas."}
           </p>

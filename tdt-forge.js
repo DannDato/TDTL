@@ -11,6 +11,8 @@ const minecraftVersion = /^\d+\.\d+(?:\.\d+)?$/;
 const forgeVersion = /^\d+\.\d+\.\d+$/;
 const runtimeExecutable = /^(?:jdk-[a-z0-9+._-]+\/)?bin\/java\.exe$/i;
 
+const runtimeArch = { x64: 'x64', arm64: 'aarch64' }[process.arch];
+
 export function resolveForge(game) {
   const name = URL.canParse(game.url) ? new URL(game.url).pathname.split('/').at(-1) : '';
   const inferred = /^forge-(\d+\.\d+(?:\.\d+)?)-(\d+\.\d+\.\d+)-installer\.jar$/i.exec(name);
@@ -49,19 +51,17 @@ async function verifyJava(executable, version, signal) {
 }
 
 export async function ensureJava({ root, version, fetchPackage, signal, onChange }) {
-  const arch = { x64: 'x64', arm64: 'aarch64' }[process.arch];
+  const arch = runtimeArch;
   if (process.platform !== 'win32' || !arch) throw new Error('La instalación automática de Java requiere Windows x64 o ARM64.');
   const runtimeRoot = join(root, 'runtime');
   const key = `java-${version}-${arch}`;
   const marker = join(runtimeRoot, `${key}.json`);
   let previous;
   try {
-    const { directory, executable } = JSON.parse(await readFile(marker, 'utf8'));
-    if (typeof directory === 'string' && new RegExp(`^${key}-[a-z0-9]{6}$`, 'i').test(directory)) {
-      previous = join(runtimeRoot, directory);
-    }
-    if (previous && typeof executable === 'string' && runtimeExecutable.test(executable)) {
-      const path = join(previous, 'files', ...executable.split('/'));
+    const cached = await readCachedJava(root, version);
+    previous = cached.directory;
+    if (cached.path) {
+      const path = cached.path;
       await verifyJava(path, version, signal);
       return path;
     }
@@ -119,6 +119,30 @@ export async function ensureJava({ root, version, fetchPackage, signal, onChange
   } finally {
     if (!committed) await rm(staging, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   }
+}
+
+async function readCachedJava(root, version) {
+  const key = `java-${version}-${runtimeArch}`;
+  const runtime = join(root, 'runtime');
+  const { directory, executable } = JSON.parse(await readFile(join(runtime, key + '.json'), 'utf8')) ?? {};
+  if (typeof directory !== 'string' || !new RegExp(`^${key}-[a-z0-9]{6}$`, 'i').test(directory)) return {};
+  const target = join(runtime, directory);
+  return {
+    directory: target,
+    path: typeof executable === 'string' && runtimeExecutable.test(executable)
+      ? join(target, 'files', ...executable.split('/'))
+      : null,
+  };
+}
+
+export async function findInstalledJava(root, version) {
+  try {
+    const { path } = await readCachedJava(root, version);
+    if (path && (await lstat(path)).isFile()) return path;
+  } catch (error) {
+    if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+  }
+  return null;
 }
 
 export async function installForge({ java, installer, target, forge, signal }) {

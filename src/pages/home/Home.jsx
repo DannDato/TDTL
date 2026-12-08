@@ -2,20 +2,78 @@ import { NavLink, Outlet } from "react-router";
 import { useState, useEffect, useRef } from "react";
 import "./home.css";
 import { tdtWebsite } from "../../tdt-website.js";
-import { useInstallation } from "./useInstallation.js";
+import { isInstallationBusy, useInstallation } from "./useInstallation.js";
 
 const server = new URL(tdtWebsite).hostname;
 const defaultAvatar = import.meta.env.BASE_URL + "img/banner2.webp";
+const actionLabels = {
+  uninstalled: "Instalar",
+  update: "Actualizar",
+  current: "Iniciar",
+  error: "Reintentar",
+  unpublished: "Reintentar",
+  checking: "Comprobando…",
+  removing: "Eliminando…",
+};
 
 export default function Home({ user, onLogout }) {
   const installation = useInstallation();
   const [loggingOut, setLoggingOut] = useState(false);
-  const [launchMessage, setLaunchMessage] = useState("");
+  const [game, setGame] = useState({ phase: "idle" });
+  const gameActive = ["checking", "preparing", "running"].includes(game.phase);
+  const launchPending = useRef(false);
+  const { profile, phase } = installation.status;
+  const installing = installation.installing || phase === "downloading" || phase === "installing";
+  const actionDisabled = !profile || installing || isInstallationBusy(phase) || gameActive || loggingOut;
+  let actionLabel = actionLabels[phase] ?? "Selecciona un tipo de instalación";
+  if (!profile && phase !== "removing") actionLabel = "Selecciona un tipo de instalación";
+  if (installing) actionLabel = "Instalando…";
+  if (game.phase === "checking") actionLabel = "Buscando actualizaciones…";
+  if (game.phase === "preparing") actionLabel = "Preparando…";
+  if (game.phase === "running") actionLabel = "Minecraft abierto";
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [showSections, setShowSections] = useState(null);
   const [settingsError, setSettingsError] = useState(null);
   const [settingsAttempt, setSettingsAttempt] = useState(0);
   const hasSettingsBridge = typeof window.launcher?.getHomeSettings === "function";
+
+  useEffect(() => {
+    const launcher = window.launcher;
+    if (!launcher?.onGameStatus || !launcher.getGameStatus) return;
+    let active = true;
+    let notified = false;
+    const unsubscribe = launcher.onGameStatus((status) => {
+      notified = true;
+      setGame(status);
+    });
+    launcher.getGameStatus().then((status) => {
+      if (active && !notified) setGame(status);
+    }).catch(() => {});
+    return () => { active = false; unsubscribe(); };
+  }, []);
+
+  async function launchAction() {
+    if (actionDisabled || launchPending.current) return;
+    if (phase !== "current") {
+      setGame({ phase: "idle" });
+      await installation.install(profile);
+      return;
+    }
+    if (!window.launcher?.playGame) {
+      setGame({ phase: "error", message: "Reinicia TDTL para usar el arranque de Minecraft." });
+      return;
+    }
+    launchPending.current = true;
+    setGame({ phase: "checking", message: "Buscando actualizaciones…" });
+    try {
+      await window.launcher.playGame(profile);
+    } catch (error) {
+      const message = error.message?.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "");
+      setGame({ phase: "error", message: message || "No se pudo abrir Minecraft." });
+    } finally {
+      launchPending.current = false;
+    }
+  }
 
   async function logout() {
     setLoggingOut(true);
@@ -110,22 +168,21 @@ export default function Home({ user, onLogout }) {
           </div>
           <div className="hero-actions justify-end">
             <button className="launch-button w-70 h-15 disabled:opacity-50 disabled:cursor-default" type="button"
-              disabled={installation.status.phase !== "current"}
-              onClick={() => setLaunchMessage("Los paquetes están listos. El arranque de Minecraft aún no está conectado.")}>
-              <span aria-hidden="true">▶</span> Iniciar
+              disabled={actionDisabled}
+              onClick={launchAction}>
+              {phase === "current" && !installing && !gameActive && <span aria-hidden="true">▶</span>} {actionLabel}
             </button>
-            {launchMessage && installation.status.phase === "current" && <p className="action-message" role="status">{launchMessage}</p>}
+            {game.message && game.phase !== "checking" && installation.status.phase === "current" && <p className="action-message" role="status">{game.message}</p>}
           </div>
         </div>
       </header>
 
-      <div className="launcher-toolbar">
-        <nav aria-label="Secciones del launcher">
+      <div className="launcher-toolbar ">
+        <nav aria-label="Secciones del launcher" className="">
           <NavLink to="/" end><span aria-hidden="true">▤</span> {showSections ? "Noticias" : "Inicio"}</NavLink>
           <NavLink to="/progreso"><span aria-hidden="true">♜</span> Progreso y emblemas</NavLink>
           <NavLink to="/ajustes"><span aria-hidden="true">⚙</span> Ajustes</NavLink>
         </nav>
-        <span className="session-status">Sesión conectada</span>
       </div>
       {!hasSettingsBridge && (
         <p className="session-status" role="status">Abre o reinicia TDTL en Electron para cargar las secciones públicas.</p>
@@ -142,7 +199,7 @@ export default function Home({ user, onLogout }) {
           )}
         </div>
       )}
-      <Outlet context={{ installation, showSections: hasSettingsBridge && !settingsError ? showSections : false }} />
+      <Outlet context={{ installation, gameActive, showSections: hasSettingsBridge && !settingsError ? showSections : false }} />
     </div>
   );
 }
