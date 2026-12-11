@@ -3,12 +3,13 @@
   "version": "1.0.0",
   "description": "Launcher especial para TDT",
   "type": "module",
-  "main": "main.js",
+  "main": "electron/main.js",
   "scripts": {
     "dev": "vite --port 5175 --strictPort",
     "build": "vite build",
     "start:built": "electron . --built",
-    "start": "electron ."
+    "start": "vite build && electron . --built",
+    "start:dev": "electron ."
   },
   "keywords": [],
   "author": "",
@@ -31,6 +32,7 @@
   "dependencies": {
     "@fontsource-variable/outfit": "^5.3.0",
     "@xmcl/core": "2.15.1",
+    "lucide-react": "^1.89.0",
     "nbtify": "2.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

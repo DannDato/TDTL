@@ -1,41 +1,75 @@
-import { NavLink, Outlet } from "react-router";
-import { useState, useEffect, useRef } from "react";
-import "./home.css";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { tdtWebsite } from "../../tdt-website.js";
 import { isInstallationBusy, useInstallation } from "./useInstallation.js";
 
+import HeroCredential from "./HeroCredential.jsx";
+import InstallationStatus from "./InstallationStatus.jsx";
+
 const server = new URL(tdtWebsite).hostname;
-const defaultAvatar = import.meta.env.BASE_URL + "img/banner2.webp";
 const actionLabels = {
   uninstalled: "Instalar",
+  repair: "Reparar",
   update: "Actualizar",
   current: "Iniciar",
   error: "Reintentar",
-  unpublished: "Reintentar",
+  offline: "Reintentar consulta",
+  unpublished: "Sin versión publicada",
   checking: "Comprobando…",
   removing: "Eliminando…",
 };
 
 export default function Home({ user, onLogout }) {
   const installation = useInstallation();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const isHome = pathname === "/";
+  const installationsPanel = useRef(null);
+  const [homePanelHeight, setHomePanelHeight] = useState(null);
+  const [profilePrompt, setProfilePrompt] = useState(false);
+  const [dismissedCompletion, setDismissedCompletion] = useState(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [game, setGame] = useState({ phase: "idle" });
   const gameActive = ["checking", "preparing", "running"].includes(game.phase);
   const launchPending = useRef(false);
-  const { profile, phase } = installation.status;
+  const { profile, phase, completion } = installation.status;
   const installing = installation.installing || phase === "downloading" || phase === "installing";
-  const actionDisabled = !profile || installing || isInstallationBusy(phase) || gameActive || loggingOut;
+  const { estimate, retry } = installation.status;
+  const checksDisk = ["uninstalled", "update", "repair"].includes(phase) || (phase === "error" && retry === "install");
+  const diskBlocked = checksDisk && Boolean(estimate?.unavailable || (estimate && estimate.free < estimate.required));
+  const showCompletion = phase === "current" && Boolean(completion) && completion.id !== dismissedCompletion;
+  const showInstallationProgress = showCompletion || (installing && phase !== "error" && phase !== "unpublished");
+  const actionBlocked = phase === "unpublished" || installing || isInstallationBusy(phase) || gameActive || loggingOut || diskBlocked;
+  const needsProfile = !profile && phase === "select" && !actionBlocked;
+  const actionDisabled = actionBlocked || (!profile && !needsProfile && phase !== "error");
   let actionLabel = actionLabels[phase] ?? "Selecciona un tipo de instalación";
-  if (!profile && phase !== "removing") actionLabel = "Selecciona un tipo de instalación";
+  if (diskBlocked) actionLabel = estimate.unavailable ? "Comprobar espacio" : "Espacio insuficiente";
+  if (phase === "select") actionLabel = "Selecciona un tipo de instalación";
   if (installing) actionLabel = "Instalando…";
-  if (game.phase === "checking") actionLabel = "Buscando actualizaciones…";
-  if (game.phase === "preparing") actionLabel = "Preparando…";
-  if (game.phase === "running") actionLabel = "Minecraft abierto";
-  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  if (gameActive) actionLabel = "Iniciar";
   const [showSections, setShowSections] = useState(null);
   const [settingsError, setSettingsError] = useState(null);
   const [settingsAttempt, setSettingsAttempt] = useState(0);
   const hasSettingsBridge = typeof window.launcher?.getHomeSettings === "function";
+
+  useLayoutEffect(() => {
+    if (!isHome) return;
+    const panel = installationsPanel.current;
+    const wide = window.matchMedia("(min-width: 761px)");
+    const measure = () => {
+      if (wide.matches) setHomePanelHeight(panel.getBoundingClientRect().height);
+    };
+    const observer = new ResizeObserver(measure);
+    measure();
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, [isHome]);
+
+  useEffect(() => {
+    if (!completion) return;
+    const timer = setTimeout(() => setDismissedCompletion(completion.id), 3000);
+    return () => clearTimeout(timer);
+  }, [completion]);
 
   useEffect(() => {
     const launcher = window.launcher;
@@ -54,8 +88,17 @@ export default function Home({ user, onLogout }) {
 
   async function launchAction() {
     if (actionDisabled || launchPending.current) return;
+    if (needsProfile) {
+      setProfilePrompt(true);
+      return;
+    }
+    if (phase === "offline" || (phase === "error" && installation.status.retry !== "install")) {
+      await installation.refresh(profile);
+      return;
+    }
     if (phase !== "current") {
       setGame({ phase: "idle" });
+      if (pathname !== "/") navigate("/");
       await installation.install(profile);
       return;
     }
@@ -76,6 +119,7 @@ export default function Home({ user, onLogout }) {
   }
 
   async function logout() {
+    if (loggingOut) return;
     setLoggingOut(true);
     try {
       await window.launcher.logout();
@@ -109,77 +153,56 @@ export default function Home({ user, onLogout }) {
     setSettingsAttempt((previous) => previous + 1);
   }
 
-  const userMenuRef = useRef(null);
-
-  function toggleUserMenu() {
-    setUserMenuOpen(prev => !prev);
-  }
-
-  // Evento para detectar clic fuera del menú
-  useEffect(() => {
-    if (!userMenuOpen) return;
-
-    function handleClickOutside(event) {
-      if (
-        userMenuRef.current &&
-        !userMenuRef.current.contains(event.target)
-      ) {
-        setUserMenuOpen(false);
-      }
-    }
-
-    document.addEventListener("pointerdown", handleClickOutside);
-
-    return () => {
-      document.removeEventListener("pointerdown", handleClickOutside);
-    };
-  }, [userMenuOpen]);
-
   return (
     <div className="launcher">
-      <header className="launcher-hero">
-        <div className="hero-top">
-          <div className="server">
-            <span className="edition">Edición 3</span>
-            <code>{server}</code>
+      <button className="quiet-button launcher-reload" type="button" aria-label="Recargar launcher" title="Recargar launcher"
+        disabled={installing || isInstallationBusy(phase) || gameActive || loggingOut}
+        onClick={() => window.location.reload()}>
+        <span className="launcher-reload-icon" aria-hidden="true" />
+      </button>
+      <div className="launcher-masthead">
+        <header className="launcher-hero" style={installation.status.backgroundUrl
+          ? { "--version-background": `url(${JSON.stringify(installation.status.backgroundUrl)})` }
+          : undefined}>
+          <div className="hero-top">
+            <div className="server">
+              <span className="edition">Edición 3</span>
+              <code>{server}</code>
+            </div>
           </div>
 
-          <div className="user-actions relative" ref={userMenuRef}>
-              <button type="button" onClick={toggleUserMenu} aria-expanded={userMenuOpen}
-                className="flex items-center gap-3 rounded-xl p-3 hover:bg-neutral-800 cursor-pointer">
-                <span>{user.username}</span>
-                <img src={user.avatarUrl || defaultAvatar} alt="" className="h-10 w-10 rounded-full object-cover" />
+          <div className="hero-content flex justify-between">
+            <div className="justify-start">
+              <h1>Tierra de <span>Todos 3</span></h1>
+              <p>Explora la Ciudadela Norte y desbloquea emblemas.</p>
+              <p>{showSections ? "Consulta las noticias de la edición y los requisitos del modpack." : "Consulta los requisitos del modpack en Ajustes."}</p>
+            </div>
+            <div className="hero-actions">
+              <button className="launch-button" type="button"
+                disabled={actionDisabled}
+                data-action={phase === "uninstalled" || phase === "update" ? "install" : undefined}
+                data-profile-prompt={needsProfile || undefined}
+                aria-controls={needsProfile ? "installation-card" : undefined}
+                onClick={launchAction}>
+                {phase === "current" && !installing && !gameActive && <span aria-hidden="true">▶</span>} {actionLabel}
               </button>
-              {userMenuOpen && (
-                <div className="user-menu absolute right-0 z-10 mt-2 w-48 rounded-xl bg-neutral-800 p-4 shadow-lg">
-                  <button type="button" className="cursor-pointer hover:text-red-500" onClick={logout} disabled={loggingOut}>
-                    {loggingOut ? "Cerrando sesión…" : "Cerrar sesión"}
-                  </button>
-                </div>
-              )}
+              <p className="action-message" role="status">
+                {phase === "current" && game.message && (
+                  <>
+                    {(game.phase === "checking" || game.phase === "preparing") && <span className="action-spinner" aria-hidden="true" />}
+                    <span>{game.message}</span>
+                  </>
+                )}
+              </p>
+            </div>
           </div>
-        </div>
+        </header>
+        <HeroCredential username={user.username} />
+      </div>
 
-        <div className="hero-content flex justify-between">
-          <div className="justify-start">
-            <h1>Tierra de <span>Todos 3</span></h1>
-            <p>Explora la Ciudadela Norte, completa metas de temporada y desbloquea emblemas junto a tu comunidad.</p>
-            <p>{showSections ? "Consulta las noticias de la edición y los requisitos del modpack." : "Consulta los requisitos del modpack en Ajustes."}</p>
-          </div>
-          <div className="hero-actions justify-end">
-            <button className="launch-button w-70 h-15 disabled:opacity-50 disabled:cursor-default" type="button"
-              disabled={actionDisabled}
-              onClick={launchAction}>
-              {phase === "current" && !installing && !gameActive && <span aria-hidden="true">▶</span>} {actionLabel}
-            </button>
-            {game.message && game.phase !== "checking" && installation.status.phase === "current" && <p className="action-message" role="status">{game.message}</p>}
-          </div>
-        </div>
-      </header>
-
-      <div className="launcher-toolbar ">
-        <nav aria-label="Secciones del launcher" className="">
-          <NavLink to="/" end><span aria-hidden="true">▤</span> {showSections ? "Noticias" : "Inicio"}</NavLink>
+      <div className="launcher-toolbar">
+        <nav aria-label="Secciones del launcher gap-5">
+          <NavLink to="/" end><span aria-hidden="true">▤</span> Inicio</NavLink>
           <NavLink to="/progreso"><span aria-hidden="true">♜</span> Progreso y emblemas</NavLink>
           <NavLink to="/ajustes"><span aria-hidden="true">⚙</span> Ajustes</NavLink>
         </nav>
@@ -199,7 +222,17 @@ export default function Home({ user, onLogout }) {
           )}
         </div>
       )}
-      <Outlet context={{ installation, gameActive, showSections: hasSettingsBridge && !settingsError ? showSections : false }} />
+      <div className="launcher-body" data-home={isHome}
+        style={homePanelHeight ? { "--home-panel-height": homePanelHeight + "px" } : undefined}>
+        <div className="launcher-tab-content">
+          <Outlet context={{ installation, gameActive, loggingOut, logout, showInstallationProgress,
+            showSections: hasSettingsBridge && !settingsError ? showSections : false }} />
+        </div>
+        <aside ref={installationsPanel} className="launcher-installations" aria-label="Panel de instalación">
+          <InstallationStatus {...installation} gameActive={gameActive} loggingOut={loggingOut}
+            profilePrompt={profilePrompt} setProfilePrompt={setProfilePrompt} />
+        </aside>
+      </div>
     </div>
   );
 }

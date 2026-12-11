@@ -7,16 +7,16 @@ export function useInstallation() {
   const [installing, setInstalling] = useState(false);
   const pending = useRef(false);
 
-  async function run(method, profile, install = false) {
+  async function run(method, profile, { install = false, refresh = false } = {}) {
     if (pending.current) return;
     pending.current = true;
     setInstalling(install);
-    setStatus({ profile, phase: 'checking' });
     try {
-      await window.launcher[method](profile);
+      if (install) await window.launcher[method](profile);
+      else await window.launcher[method](profile, refresh);
     } catch (error) {
       const message = error.message?.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
-      setStatus({ profile, phase: 'error', error: message || 'No se pudo comprobar la instalación.' });
+      setStatus((current) => ({ ...current, phase: 'error', error: message || 'No se pudo comprobar la instalación.' }));
     } finally {
       pending.current = false;
       setInstalling(false);
@@ -41,6 +41,7 @@ export function useInstallation() {
     status,
     installing,
     select: (profile) => run('inspectInstallation', profile),
-    install: (profile) => run('syncInstallation', profile, true),
+    refresh: (profile) => run('inspectInstallation', profile, { refresh: true }),
+    install: (profile) => run('syncInstallation', profile, { install: true }),
   };
 }

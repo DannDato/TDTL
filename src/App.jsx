@@ -1,20 +1,26 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, Route, Routes, useOutletContext } from "react-router";
 import Home from "./pages/home/Home.jsx";
-import InstallationStatus from "./pages/home/InstallationStatus.jsx";
+import InstallationProgress from "./pages/home/InstallationProgress.jsx";
 import News from "./pages/home/News.jsx";
 import { NewsSkeleton } from "./pages/home/HomeSkeleton.jsx";
 import Login from "./pages/auth/Login.jsx";
 import Settings from "./pages/settings/Settings.jsx";
+import Progress from "./pages/progress/Progress.jsx";
 
 function PublicHomeSections() {
-  const { showSections, installation, gameActive } = useOutletContext();
+  const { showSections, installation, showInstallationProgress } = useOutletContext();
+
+  if (showSections === false) {
+    return showInstallationProgress ? <InstallationProgress status={installation.status} /> : null;
+  }
 
   return (
-    <div className="news-grid">
-      {showSections === null && <NewsSkeleton label="Cargando el inicio…" />}
-      {showSections === true && <News />}
-      <InstallationStatus {...installation} gameActive={gameActive} />
+    <div className="news-slot">
+      <div className="news-content" data-hidden={showInstallationProgress} inert={showInstallationProgress}>
+        {showSections === null ? <NewsSkeleton label="Cargando el inicio…" /> : <News />}
+      </div>
+      <InstallationProgress status={installation.status} active={showInstallationProgress} />
     </div>
   );
 }
@@ -45,12 +51,7 @@ export default function App() {
         <Route path="login" element={user ? <Navigate to="/" replace /> : <Login onLogin={setUser} />} />
         <Route element={user ? <Home user={user} onLogout={() => setUser(null)} /> : <Navigate to="/login" replace />}>
           <Route index element={<PublicHomeSections />} />
-          <Route path="progreso" element={
-            <section className="launcher-card card-content">
-              <h2>Progreso y emblemas</h2>
-              <p>Tu progreso aparecerá cuando el launcher se conecte a tu sesión web.</p>
-            </section>
-          } />
+          <Route path="progreso" element={<Progress />} />
           <Route path="ajustes" element={<Settings />} />
           <Route path="*" element={
             <section className="launcher-card card-content">

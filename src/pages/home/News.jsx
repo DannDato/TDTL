@@ -29,7 +29,7 @@ function NewsCard({ item }) {
   const [failedSource, setFailedSource] = useState("");
 
   return (
-    <a className="launcher-card event-card featured-news" href={tdtWebsite} target="_blank" rel="noreferrer">
+    <a className="launcher-card event-card featured-news" href={tdtWebsite+`/news`} target="_blank" rel="noreferrer">
       <img
         src={failedSource === imageSource ? fallbackImage : imageSource}
         alt=""

@@ -4,15 +4,14 @@ directories:
   output: release
 files:
   - dist/**/*
-  - main.js
-  - preload.cjs
-  - tdt-*.js
+  - electron/**/*
   - src/tdt-config.js
   - src/installation-profiles.js
-  - public/img/cubo.webp
+  - src/launcher-preferences.js
   - '!**/.env*'
 win:
   target: nsis
+  icon: public/img/tdtl-icon.png
   artifactName: 'TDTL-Setup-${version}.${ext}'
 nsis:
   oneClick: false
