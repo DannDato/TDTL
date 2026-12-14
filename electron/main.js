@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
+import { detectGraphicsVendor, graphicsVendorForProfile } from '../src/graphics-modes.js';
 import { getTdtWebsite, parseTdtApiBase } from '../src/tdt-config.js';
 import { createTdtAuth } from './tdt-auth.js';
 import { createSessionStore } from './tdt-session-store.js';
@@ -56,10 +57,41 @@ const { requestAuthenticated, ...auth } = createTdtAuth(requestTdt, createSessio
 let installation;
 let preferences;
 let managedWindow;
+let graphicsDetection;
+const publishedGraphics = new Map();
+app.on('gpu-info-update', () => { graphicsDetection = undefined; });
+function graphicsVendor() {
+  graphicsDetection ??= Promise.race([
+    app.getGPUInfo('basic').then(detectGraphicsVendor).catch(() => null),
+    new Promise(resolve => setTimeout(resolve, 1500, null).unref()),
+  ]);
+  return graphicsDetection;
+}
+async function getGameManifest(profile, signal) {
+  const mode = preferences.get().graphicsMode;
+  const detected = profile === 'calidad' && mode === 'auto' ? await graphicsVendor() : null;
+  const vendor = graphicsVendorForProfile(profile, mode, detected);
+  const query = new URLSearchParams({ format: '2' });
+  if (vendor) query.set('gpu', vendor);
+  const key = vendor ?? 'generic';
+  try {
+    const manifest = await requestAuthenticated('/launcher/game-versions/' + profile + '/manifest?' + query, signal);
+    if (profile === 'calidad' && manifest?.profile === profile && manifest.modpack?.url) {
+      publishedGraphics.set(key, vendor && manifest.graphicsVariant === vendor ? vendor : 'generic');
+    }
+    return manifest;
+  } catch (error) {
+    if (profile === 'calidad' && !signal?.aborted) {
+      if (error.status === 404) publishedGraphics.set(key, 'unavailable');
+      else publishedGraphics.delete(key);
+    }
+    throw error;
+  }
+}
 const createInstallationService = (root) => createInstallation({
   root,
   apiOrigin: apiUrl.origin,
-  getManifest: (profile, signal) => requestAuthenticated(`/launcher/game-versions/${profile}/manifest?format=2`, signal),
+  getManifest: getGameManifest,
   fetchPackage: (url, options) => net.fetch(url, options),
   onChange: (status) => {
     for (const win of BrowserWindow.getAllWindows()) {
@@ -109,8 +141,24 @@ handleLauncherCall('launcher:installation:inspect', (profile, refresh) => instal
 handleLauncherCall('launcher:installation:list', () => installation.list());
 handleLauncherCall('launcher:installation:remove', (profile) => installation.remove(profile));
 handleLauncherCall('launcher:game:get-status', () => installation.getGameStatus());
-handleLauncherCall('launcher:preferences:get', () => ({ ...preferences.get(), maxMemoryGiB: maxGameMemoryGiB() }));
-handleLauncherCall('launcher:preferences:set', async (value) => ({ ...await preferences.set(value), maxMemoryGiB: maxGameMemoryGiB() }));
+async function settingsWithHardware(checkPublication = false) {
+  const current = preferences.get();
+  const detectedGraphics = await graphicsVendor();
+  const key = graphicsVendorForProfile('calidad', current.graphicsMode, detectedGraphics) ?? 'generic';
+  if (checkPublication && !publishedGraphics.has(key)) {
+    await getGameManifest('calidad', AbortSignal.timeout(3500)).catch(() => {});
+  }
+  return { ...current, maxMemoryGiB: maxGameMemoryGiB(), detectedGraphics, publishedGraphics: publishedGraphics.get(key) ?? null };
+}
+handleLauncherCall('launcher:preferences:get', () => settingsWithHardware(true));
+handleLauncherCall('launcher:preferences:set', async value => {
+  const previous = preferences.get().graphicsMode;
+  if (value?.graphicsMode !== undefined && value.graphicsMode !== previous) installation.ensureGraphicsChangeAllowed();
+  const next = await preferences.set(value);
+  if (next.graphicsMode !== previous) installation.refreshGraphics().catch(error =>
+    console.warn('No se pudo actualizar la variante gráfica:', error.message));
+  return settingsWithHardware(next.graphicsMode !== previous);
+});
 handleLauncherCall('launcher:credential:get', () => requestAuthenticated('/user/credential'));
 handleLauncherCall('launcher:progress:get', async () => {
   const resources = {

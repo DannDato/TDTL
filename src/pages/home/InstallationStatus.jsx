@@ -87,11 +87,18 @@ export default function InstallationStatus({ status, select, refresh, installing
       )}
       {!busy && estimate && (
         <>
-          <dl className="installation-versions installation-disk">
-            <div><dt>Descarga estimada</dt><dd>{estimate.bytes === null ? "—" : formatDownloadSize(estimate.bytes)}</dd></div>
-            <div><dt>Espacio necesario</dt><dd>{estimate.required === null ? "—" : formatDownloadSize(estimate.required)}</dd></div>
-            <div><dt>Espacio libre</dt><dd>{estimate.free === null ? "—" : formatDownloadSize(estimate.free)}</dd></div>
-          </dl>
+          <div className="installation-disk">
+            <dl className="installation-download-size">
+              <div>
+                <dt>Descarga estimada</dt>
+                <dd>{estimate.bytes === null ? "—" : estimate.bytes === 0 ? "Sin descarga" : formatDownloadSize(estimate.bytes)}</dd>
+              </div>
+            </dl>
+            <dl className="installation-disk-details" aria-label="Espacio en disco">
+              <div><dt>Necesario</dt><dd>{estimate.required === null ? "—" : formatDownloadSize(estimate.required)}</dd></div>
+              <div><dt>Libre</dt><dd>{estimate.free === null ? "—" : formatDownloadSize(estimate.free)}</dd></div>
+            </dl>
+          </div>
           {diskBlocked && (
             <>
               <p className="installation-error">
@@ -106,7 +113,15 @@ export default function InstallationStatus({ status, select, refresh, installing
           )}
         </>
       )}
-      {phase === "error" && !diskBlocked && <p className="installation-error">{error}</p>}
+      {(phase === "error" || phase === "offline") && error && !diskBlocked && (
+        <p className="installation-error">{error}</p>
+      )}
+      {phase === "offline" && installedCount === 0 && (
+        <button type="button" className="quiet-button installation-check-updates" disabled={gameActive || loggingOut}
+          onClick={() => refresh(profile)}>
+          Reintentar
+        </button>
+      )}
       {(phase === "select" || installedCount > 0) && (
         <footer className="installation-footer">
           {phase === "select" && (

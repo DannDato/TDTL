@@ -100,9 +100,9 @@ export async function prepareModpack({ packagePath, gamePath, manifestId, visual
   const previousFiles = new Set(Array.isArray(previous?.files) ? previous.files : []);
   const normalizedPrevious = new Set([...previousFiles].filter(name => typeof name === 'string').map(name => name.toLowerCase()));
   const nextFiles = [...files.values()].map(file => file.name);
-  const sameInstall = previous?.manifestId === manifestId && previousFiles.size === files.size &&
-    nextFiles.every(name => previousFiles.has(name));
   const sameVisual = (previous?.visualId ?? previous?.manifestId) === visualId;
+  const sameInstall = sameVisual && previous?.manifestId === manifestId && previousFiles.size === files.size &&
+    nextFiles.every(name => previousFiles.has(name));
   const commonIds = Object.fromEntries(sharedMods.map(file => [file.name, file.id]));
   const targets = [];
   for (const file of files.values()) {

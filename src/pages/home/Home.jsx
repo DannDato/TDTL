@@ -1,5 +1,6 @@
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
+import LauncherFooter from "./LauncherFooter.jsx";
 import { tdtWebsite } from "../../tdt-website.js";
 import { isInstallationBusy, useInstallation } from "./useInstallation.js";
 
@@ -154,7 +155,7 @@ export default function Home({ user, onLogout }) {
   }
 
   return (
-    <div className="launcher">
+    <div className="launcher launcher-shell">
       <button className="quiet-button launcher-reload" type="button" aria-label="Recargar launcher" title="Recargar launcher"
         disabled={installing || isInstallationBusy(phase) || gameActive || loggingOut}
         onClick={() => window.location.reload()}>
@@ -233,6 +234,7 @@ export default function Home({ user, onLogout }) {
             profilePrompt={profilePrompt} setProfilePrompt={setProfilePrompt} />
         </aside>
       </div>
+      <LauncherFooter />
     </div>
   );
 }

@@ -2,8 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { totalmem } from 'node:os';
+import { graphicsModes } from '../src/graphics-modes.js';
 import { defaultLauncherPreferences, gameDisplayModes } from '../src/launcher-preferences.js';
 
+const validGraphicsMode = value => typeof value === 'string' && Object.hasOwn(graphicsModes, value);
 const launcherActions = ['keep', 'minimize', 'close'];
 const validDisplayMode = value => typeof value === 'string' && Object.hasOwn(gameDisplayModes, value);
 export const maxGameMemoryGiB = (total = totalmem()) => Math.min(24, Math.max(0, Math.floor(total / 1024 ** 3) - 2));
@@ -23,6 +25,7 @@ export async function openLauncherPreferences(file) {
     displayMode: validDisplayMode(saved?.displayMode) ? saved.displayMode : defaultLauncherPreferences.displayMode,
     restoreLauncher: typeof saved?.restoreLauncher === 'boolean' ? saved.restoreLauncher : defaultLauncherPreferences.restoreLauncher,
     memoryGiB: validMemory(saved?.memoryGiB, maxGameMemoryGiB()) ? saved.memoryGiB : defaultLauncherPreferences.memoryGiB,
+    graphicsMode: validGraphicsMode(saved?.graphicsMode) ? saved.graphicsMode : defaultLauncherPreferences.graphicsMode,
   };
   let pending = Promise.resolve();
 
@@ -42,12 +45,12 @@ export async function openLauncherPreferences(file) {
   return {
     get: () => current,
     set(input) {
-      const { launcherAction, displayMode, restoreLauncher, memoryGiB = null } = input ?? {};
+      const { launcherAction, displayMode, restoreLauncher, memoryGiB = null, graphicsMode = current.graphicsMode } = input ?? {};
       if (!launcherActions.includes(launcherAction) || !validDisplayMode(displayMode) || typeof restoreLauncher !== 'boolean' ||
-          !validMemory(memoryGiB, maxGameMemoryGiB())) {
+          !validMemory(memoryGiB, maxGameMemoryGiB()) || !validGraphicsMode(graphicsMode)) {
         throw new Error('Los ajustes del launcher no son válidos.');
       }
-      const job = pending.then(() => save({ launcherAction, displayMode, restoreLauncher, memoryGiB }));
+      const job = pending.then(() => save({ launcherAction, displayMode, restoreLauncher, memoryGiB, graphicsMode }));
       pending = job.catch(() => {});
       return job;
     },

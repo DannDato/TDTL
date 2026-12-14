@@ -9,4 +9,5 @@ export const defaultLauncherPreferences = Object.freeze({
   displayMode: "windowed",
   restoreLauncher: false,
   memoryGiB: null,
+  graphicsMode: "auto",
 });

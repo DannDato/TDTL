@@ -23,6 +23,39 @@ html {
   --teal: #19d9c1;
 }
 
+.launcher-shell {
+  display: flex;
+  min-height: 100vh;
+  flex-direction: column;
+}
+.launcher-shell > .launcher-body { margin-bottom: 24px; }
+
+.launcher-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 20px;
+  margin-top: auto;
+  padding: 12px 0 2px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: .8rem;
+}
+.launcher-footer-brand { font-weight: 650; color: inherit; }
+.launcher-footer-brand span { margin-inline-start: 6px; font-weight: 400; }
+.launcher-footer nav { display: flex; flex-wrap: wrap; gap: 4px; }
+.launcher-footer a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  transition: color .2s ease, background-color .2s ease;
+}
+.launcher-footer a:hover,
+.launcher-footer a:focus-visible { background: #ffffff0d; color: #fff; }
+
 .launcher-masthead {
   display: grid;
   grid-template-columns: 18.216rem minmax(0, 1fr);
@@ -394,8 +427,32 @@ html {
 .installation-versions div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; }
 .installation-versions dt { color: var(--muted); }
 .installation-versions dd { margin: 0; overflow-wrap: anywhere; }
-.installation-disk { padding-top: 8px; border-top: 1px solid var(--line); }
+.installation-disk {
+  display: grid;
+  gap: 5px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.installation-disk dl,
+.installation-disk dd { margin: 0; }
 .installation-disk dd { font-variant-numeric: tabular-nums; }
+.installation-download-size div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 3px 10px;
+  font-size: .8rem;
+}
+.installation-download-size dd { font-size: 1rem; font-weight: 700; }
+.installation-disk-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  color: var(--muted);
+  font-size: .72rem;
+}
+.installation-disk-details div { display: flex; gap: 4px; }
 .installation-profile { display: grid; gap: 4px; font-size: .82rem; color: var(--muted); }
 .tdt-select {
   width: 100%;
@@ -543,6 +600,9 @@ html {
 }
 .settings-display { grid-template-columns: minmax(0, 1fr) minmax(0, 10rem); }
 .settings-display .tdt-select { min-width: 0; background: transparent; }
+.settings-graphics { padding-top: 8px; gap: 8px; }
+.settings-graphics .settings-display { max-width: 30rem; }
+.settings-graphics-note { max-width: 70ch; margin: 0; color: var(--muted); font-size: .78rem; line-height: 1.5; }
 .settings-preference-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .settings-preference-footer button { margin-inline-start: auto; }
 .settings-preference-footer p { font-size: .82rem; color: var(--muted); }

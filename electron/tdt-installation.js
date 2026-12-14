@@ -16,6 +16,11 @@ const kinds = ['game', 'modpack'];
 const profiles = Object.keys(installationProfiles);
 const manifestIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
+function sameRevision(local, remote) {
+  return typeof local?.manifestId === 'string' && local.manifestId.toLowerCase() === remote.manifestId &&
+    String(local.visualId ?? local.manifestId).toLowerCase() === getVisualId(remote);
+}
+
 async function readJson(file) {
   try {
     return JSON.parse(await readFile(file, 'utf8'));
@@ -245,11 +250,23 @@ export function createInstallation({ root, apiOrigin, getManifest, fetchPackage,
   }
 
   async function inspectRemote(profile, signal) {
+    const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
+    let remote;
     try {
-      const remote = await getManifest(profile, AbortSignal.any([signal, AbortSignal.timeout(4_000)]));
+      remote = await getManifest(profile, requestSignal);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error.status === 404) return { unpublished: true };
+      if (error.status === 401 || error.status === 403) return { error: 'Vuelve a iniciar sesión en TierraDeTodos.' };
+      if (error.status === 409 || error.status === 426) return { error: error.message };
+      if (requestSignal.aborted || error.name === 'TimeoutError') return { error: 'La API de TierraDeTodos tardó demasiado en responder.' };
+      if (error.status) return { error: 'La API de TierraDeTodos respondió con HTTP ' + error.status + '.' };
+      return { error: 'Comprueba que la API de TierraDeTodos esté en ejecución y vuelve a intentar.' };
+    }
+    try {
       return checkRemoteManifest(remote, profile);
     } catch (error) {
-      return { unpublished: error.status === 404 };
+      return { error: error.message };
     }
   }
 
@@ -300,7 +317,7 @@ export function createInstallation({ root, apiOrigin, getManifest, fetchPackage,
   }
 
   async function estimateDownload(disk, { manifest, forge, urls }, signal, javaPlans = new Map()) {
-    if (!manifest || disk.failed || disk.local?.manifestId === manifest.manifestId) return null;
+    if (!manifest || disk.failed || sameRevision(disk.local, manifest)) return null;
     try {
       if (!javaPlans.has(forge.javaMajor)) {
         javaPlans.set(forge.javaMajor, findInstalledJava(root, forge.javaMajor).then(path =>
@@ -321,7 +338,7 @@ export function createInstallation({ root, apiOrigin, getManifest, fetchPackage,
     if (failed) phase = 'error';
     else if (unpublished) phase = 'unpublished';
     else if (manifest) {
-      if (local) phase = local.manifestId === manifest.manifestId ? 'current' : 'update';
+      if (local) phase = sameRevision(local, manifest) ? 'current' : 'update';
       else phase = incomplete ? 'repair' : 'uninstalled';
     }
     return {
@@ -333,7 +350,7 @@ export function createInstallation({ root, apiOrigin, getManifest, fetchPackage,
       availableVersion: manifest?.version ?? null,
       estimate: estimate ?? null,
       backgroundUrl: manifest?.backgroundUrl ?? null,
-      error: failed ? 'No se pudo leer la instalación de este perfil.' : null,
+      error: failed ? 'No se pudo leer la instalación de este perfil.' : online.error ?? null,
     };
   }
 
@@ -401,7 +418,7 @@ export function createInstallation({ root, apiOrigin, getManifest, fetchPackage,
     signal.throwIfAborted();
     const { manifest, forge, urls, commonUrls } = checkRemoteManifest(remote, selected);
     if (repair && typeof local?.manifestId === 'string' && manifestIdPattern.test(local.manifestId) &&
-        local.manifestId.toLowerCase() !== manifest.manifestId) {
+        !sameRevision(local, manifest)) {
       throw new Error(`La versión instalada ya no está disponible. Actualiza a la versión ${manifest.version} desde Inicio.`);
     }
     publish({ backgroundUrl: manifest.backgroundUrl, availableVersion: manifest.version });
@@ -574,7 +591,7 @@ export function createInstallation({ root, apiOrigin, getManifest, fetchPackage,
       await restoreInstance(installed, signal);
     }
     signal.throwIfAborted();
-    if (local?.manifestId !== manifest.manifestId || local.game?.loader?.name !== manifest.game.loader?.name) {
+    if (!sameRevision(local, manifest) || local.game?.loader?.name !== manifest.game.loader?.name) {
       await writeJson(manifestPath, manifest);
     }
     if (progressStarted !== undefined) {
@@ -585,7 +602,7 @@ export function createInstallation({ root, apiOrigin, getManifest, fetchPackage,
     reviews.set(selected, { disk: { local: installed, version: manifest.version }, online: { manifest } });
     showProfile(selected, repair ? null : {
       id: randomUUID(),
-      kind: typeof local?.manifestId === 'string' && local.manifestId.toLowerCase() !== manifest.manifestId ? 'update' : 'install',
+      kind: typeof local?.manifestId === 'string' && !sameRevision(local, manifest) ? 'update' : 'install',
     });
     if (repair) return { repaired: true };
   }
@@ -622,6 +639,12 @@ export function createInstallation({ root, apiOrigin, getManifest, fetchPackage,
 
   return {
     list: () => getLocalInstallations(root, readJson),
+    ensureGraphicsChangeAllowed() {
+      if (job || gameActive()) throw new Error('Cierra Minecraft o espera a que termine la operación para cambiar la variante gráfica.');
+    },
+    async refreshGraphics() {
+      if (!job && !gameActive()) await run(status.profile, inspectProfiles);
+    },
     async remove(profile) {
       if (!isInstallationProfile(profile)) throw new Error('Perfil inválido.');
       if (gameActive()) throw new Error('Cierra Minecraft antes de eliminar una instalación.');
@@ -653,7 +676,7 @@ export function createInstallation({ root, apiOrigin, getManifest, fetchPackage,
         return;
       }
       if (profile === undefined && job) return job;
-      if (!job && !refresh && (profile === '' || reviews.has(profile))) {
+      if (!job && !refresh && (profile === '' || (reviews.has(profile) && !reviews.get(profile).online.error))) {
         showProfile(profile);
         return;
       }
@@ -680,18 +703,11 @@ export function createInstallation({ root, apiOrigin, getManifest, fetchPackage,
       launchCheck = check;
       try {
         publishGame({ phase: 'checking', message: 'Buscando actualizaciones…' });
-        let online;
-        try {
-          const remote = await getManifest(profile, AbortSignal.any([check.signal, AbortSignal.timeout(10_000)]));
-          check.signal.throwIfAborted();
-          online = checkRemoteManifest(remote, profile);
-        } catch (error) {
-          if (check.signal.aborted) {
-            publishGame({ phase: 'idle' });
-            return;
-          }
-          reviews.set(profile, { disk: reviews.get(profile).disk, online: { unpublished: error.status === 404 } });
-          showProfile(profile);
+        const online = await inspectRemote(profile, check.signal).catch(error => {
+          if (!check.signal.aborted) throw error;
+          return null;
+        });
+        if (!online || check.signal.aborted) {
           publishGame({ phase: 'idle' });
           return;
         }

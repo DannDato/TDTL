@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { graphicsModes, graphicsRecommendation, graphicsVendorNames } from "../../graphics-modes.js";
 import Switch from "../../elements/Switch.jsx";
 import { defaultLauncherPreferences, gameDisplayModes } from "../../launcher-preferences.js";
 
@@ -35,8 +36,8 @@ export default function LauncherPreferences({ gameActive }) {
     setError("");
     try {
       setPreferences(await window.launcher.setPreferences({ ...preferences, ...changes }));
-    } catch {
-      setError("No se pudieron guardar los ajustes. Vuelve a intentarlo.");
+    } catch (failure) {
+      setError(failure.message?.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "") || "No se pudieron guardar los ajustes. Vuelve a intentarlo.");
     } finally {
       pending.current = false;
       setSaving(false);
@@ -62,6 +63,28 @@ export default function LauncherPreferences({ gameActive }) {
   const canRestore = Object.keys(defaultLauncherPreferences).some(key => preferences[key] !== defaultLauncherPreferences[key]);
   return (
     <div className="settings-preferences">
+      <section className="settings-section settings-graphics" aria-labelledby="graphics-preferences-title">
+        <h2 id="graphics-preferences-title">Gráficos</h2>
+        <label className="settings-control-row settings-display">
+          <span>Variante gráfica de Calidad</span>
+          <select className="tdt-select" value={preferences.graphicsMode ?? "auto"} disabled={disabled} aria-describedby="graphics-recommendation graphics-help"
+            onChange={event => save({ graphicsMode: event.target.value })}>
+            {Object.entries(graphicsModes).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}{value === "auto" && preferences.detectedGraphics ? " (" + graphicsVendorNames[preferences.detectedGraphics] + ")" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p id="graphics-recommendation" className="settings-graphics-note" role="status">
+          {graphicsRecommendation(preferences)}
+        </p>
+        <p id="graphics-help" className="settings-graphics-note">
+          Deja Automática para que TDTL elija los shaders y ajustes visuales de Calidad según tu gráfica.
+          Si tu PC tiene dos gráficas o ves errores visuales, elige AMD o NVIDIA según la que use Minecraft.
+          Con General usas los ajustes base de Calidad.
+        </p>
+      </section>
       <div className="settings-preference-grid">
         <section className="settings-section" aria-labelledby="launcher-preferences-title">
           <h2 id="launcher-preferences-title">Launcher</h2>

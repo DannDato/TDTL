@@ -82,7 +82,9 @@ export function createTdtAuth(request, store, authorizeInBrowser) {
   return {
     getUser,
     async requestAuthenticated(path, signal) {
-      if (!await getUser() || !session) throw new Error('Inicia sesión en TierraDeTodos.');
+      if (!await getUser() || !session) {
+        throw Object.assign(new Error('Inicia sesión en TierraDeTodos.'), { status: 401 });
+      }
       return request(path, { headers: { Authorization: `Bearer ${session.token}` }, signal });
     },
     webLogin: () => run(async () => {
