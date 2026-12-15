@@ -124,7 +124,7 @@ export default function Login({ onLogin }) {
                 </div>}
               </>
             )}
-            {!available && <p role="status">Abre o reinicia TDTL en Electron para iniciar sesión.</p>}
+            {!available && <p role="status">Abre o reinicia TDT en Electron para iniciar sesión.</p>}
             {error && <p className="tdt-login-error" role="alert">{error}</p>}
             {notice && <p role="status">{notice}</p>}
             {verify && (

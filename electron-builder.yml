@@ -1,18 +1,20 @@
 appId: com.dannprod.tdtl
-productName: TDTL
+productName: TDT
+afterPack: ./build/exclude-swiftshader.cjs
 directories:
   output: release
 files:
   - dist/**/*
   - electron/**/*
   - src/tdt-config.js
+  - src/graphics-modes.js
   - src/installation-profiles.js
   - src/launcher-preferences.js
   - '!**/.env*'
 win:
   target: nsis
   icon: public/img/tdtl-icon.png
-  artifactName: 'TDTL-Setup-${version}.${ext}'
+  artifactName: 'TDT-Setup-${version}.${ext}'
 nsis:
   oneClick: false
   perMachine: true

@@ -3,10 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Tierra de Todos - Servidor de Minecraft</title>
+    <title>TDT</title>
     <link rel="icon" type="image/png" href="/img/tdtl-icon.png" />
   </head>
   <body>
+    <header class="window-title-bar">
+      <div class="window-title-drag">
+        <img src="/img/tdtl-icon.png" width="17" height="17" alt="" />
+        <span>TDT</span>
+        <div id="window-reload-slot" class="window-title-reload"></div>
+        <div id="launcher-title-actions" class="window-title-actions"></div>
+      </div>
+    </header>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

@@ -17,7 +17,7 @@ export async function openLauncherPreferences(file) {
     saved = JSON.parse(await readFile(file, 'utf8'));
   } catch (error) {
     if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) {
-      console.warn('No se pudieron leer los ajustes de TDTL:', error.message);
+      console.warn('No se pudieron leer los ajustes de TDT:', error.message);
     }
   }
   let current = {

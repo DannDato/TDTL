@@ -1,10 +1,11 @@
-export function createTdtAuth(request, store, authorizeInBrowser) {
+export function createTdtAuth(request, store, authorizeInBrowser, { watchSession = () => {}, onUserChanged = () => {} } = {}) {
   let session = null;
   let pendingUser = null;
   let busy = false;
   let restored = false;
   let restoring;
   let webAttempt;
+  let refreshing;
 
   async function run(task) {
     if (busy) throw new Error('Hay una solicitud de sesión en curso.');
@@ -16,6 +17,44 @@ export function createTdtAuth(request, store, authorizeInBrowser) {
     }
   }
 
+  async function fetchProfile(current) {
+    const options = { headers: { Authorization: 'Bearer ' + current.token } };
+    const { user: profile } = await request('/launcher/account-status', options).catch(error => {
+      if (error.status !== 404) throw error;
+      return request('/user/profile', options);
+    });
+    if (!profile || typeof profile.status !== 'string') {
+      throw new Error('No se pudo confirmar el estado de tu cuenta.');
+    }
+    return {
+      ...current.user,
+      avatarUrl: typeof profile.avatarUrl === 'string' ? profile.avatarUrl : null,
+      status: profile.status.trim().toUpperCase(),
+      statusReason: typeof profile.status_reason === 'string' ? profile.status_reason.trim() : '',
+    };
+  }
+
+  function changeSession(next) {
+    session = next;
+    watchSession(next?.token);
+    onUserChanged(next?.user ?? null);
+  }
+
+  async function refreshSession(current) {
+    try {
+      const user = await fetchProfile(current);
+      if (session !== current) return;
+      const changed = Object.keys(user).some(key => user[key] !== current.user[key]);
+      current.user = user;
+      if (changed) onUserChanged(user);
+    } catch (error) {
+      if (session !== current) return;
+      if (error.status !== 401 && error.status !== 403) throw error;
+      changeSession(null);
+      await store.clear();
+    }
+  }
+
   async function restoreSession() {
     const saved = await store.read();
     if (!saved?.token || !saved.user?.username) return;
@@ -23,26 +62,38 @@ export function createTdtAuth(request, store, authorizeInBrowser) {
       await store.clear();
       return;
     }
-    try {
-      await request('/user/profile', { headers: { Authorization: `Bearer ${saved.token}` } });
-      session = saved;
-    } catch (error) {
-      if (error.status === 401 || error.status === 403) await store.clear();
-    }
+    session = { ...saved, user: { ...saved.user, status: null, statusReason: '' } };
+    await refreshSession(session).catch(() => {});
+    if (session) watchSession(session.token);
   }
 
-  async function getUser() {
+  async function getUser(refresh = false, afterPending = false) {
     if (!restored) {
       restoring ??= restoreSession().finally(() => { restored = true; });
       await restoring;
     }
     if (!session) return null;
     if (session.expiresAt !== null && session.expiresAt <= Date.now()) {
-      session = null;
+      changeSession(null);
       await store.clear();
       return null;
     }
-    return session.user;
+    if (refresh === true) {
+      const current = session;
+      if (afterPending && refreshing?.session === current) {
+        await refreshing.promise.catch(() => {});
+        return session === current ? getUser(true) : session?.user ?? null;
+      }
+      if (refreshing?.session !== current) {
+        const pending = { session: current };
+        pending.promise = refreshSession(current).finally(() => {
+          if (refreshing === pending) refreshing = undefined;
+        });
+        refreshing = pending;
+      }
+      await refreshing.promise;
+    }
+    return session?.user ?? null;
   }
 
   async function completeLogin(data) {
@@ -51,8 +102,6 @@ export function createTdtAuth(request, store, authorizeInBrowser) {
     }
 
     const { token } = data;
-    const user = { username: data.user.username, avatarUrl: null };
-    const headers = { Authorization: `Bearer ${token}` };
     let expiresAt = null;
     try {
       const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
@@ -61,26 +110,26 @@ export function createTdtAuth(request, store, authorizeInBrowser) {
       // El token también puede ser opaco. La API sigue validándolo.
     }
 
+    const current = { token, user: { username: data.user.username, avatarUrl: null }, expiresAt };
     try {
-      const profile = await request('/user/profile', { headers });
-      const avatar = (profile?.user ?? profile)?.avatarUrl;
-      if (typeof avatar === 'string') user.avatarUrl = avatar;
-    } catch {
-      // El nombre de la respuesta de login permite continuar sin avatar.
+      current.user = await fetchProfile(current);
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) throw error;
     }
 
     pendingUser = null;
-    session = { token, user, expiresAt };
+    changeSession(current);
     try {
       await store.save(session);
     } catch {
       console.warn('No se pudo guardar la sesión de TDT. Se mantendrá en memoria.');
     }
-    return { user };
+    return { user: current.user };
   }
 
   return {
     getUser,
+    getSupportToken: () => session && (session.expiresAt === null || session.expiresAt > Date.now()) ? session.token : null,
     async requestAuthenticated(path, signal) {
       if (!await getUser() || !session) {
         throw Object.assign(new Error('Inicia sesión en TierraDeTodos.'), { status: 401 });
@@ -131,7 +180,7 @@ export function createTdtAuth(request, store, authorizeInBrowser) {
     }),
     logout: () => run(async () => {
       const previous = session;
-      session = null;
+      changeSession(null);
       pendingUser = null;
       try {
         await store.clear();

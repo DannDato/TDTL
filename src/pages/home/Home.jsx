@@ -20,7 +20,7 @@ const actionLabels = {
   removing: "Eliminando…",
 };
 
-export default function Home({ user, onLogout }) {
+export default function Home({ user, loggingOut, logout, onReloadBlockedChange }) {
   const installation = useInstallation();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -29,7 +29,6 @@ export default function Home({ user, onLogout }) {
   const [homePanelHeight, setHomePanelHeight] = useState(null);
   const [profilePrompt, setProfilePrompt] = useState(false);
   const [dismissedCompletion, setDismissedCompletion] = useState(null);
-  const [loggingOut, setLoggingOut] = useState(false);
   const [game, setGame] = useState({ phase: "idle" });
   const gameActive = ["checking", "preparing", "running"].includes(game.phase);
   const launchPending = useRef(false);
@@ -104,7 +103,7 @@ export default function Home({ user, onLogout }) {
       return;
     }
     if (!window.launcher?.playGame) {
-      setGame({ phase: "error", message: "Reinicia TDTL para usar el arranque de Minecraft." });
+      setGame({ phase: "error", message: "Reinicia TDT para usar el arranque de Minecraft." });
       return;
     }
     launchPending.current = true;
@@ -116,18 +115,6 @@ export default function Home({ user, onLogout }) {
       setGame({ phase: "error", message: message || "No se pudo abrir Minecraft." });
     } finally {
       launchPending.current = false;
-    }
-  }
-
-  async function logout() {
-    if (loggingOut) return;
-    setLoggingOut(true);
-    try {
-      await window.launcher.logout();
-    } catch (error) {
-      console.error("Error al cerrar la sesión remota:", error);
-    } finally {
-      onLogout();
     }
   }
 
@@ -154,13 +141,14 @@ export default function Home({ user, onLogout }) {
     setSettingsAttempt((previous) => previous + 1);
   }
 
+  const reloadBlocked = installing || isInstallationBusy(phase) || gameActive;
+  useLayoutEffect(() => {
+    onReloadBlockedChange(reloadBlocked);
+    return () => onReloadBlockedChange(false);
+  }, [reloadBlocked, onReloadBlockedChange]);
+
   return (
     <div className="launcher launcher-shell">
-      <button className="quiet-button launcher-reload" type="button" aria-label="Recargar launcher" title="Recargar launcher"
-        disabled={installing || isInstallationBusy(phase) || gameActive || loggingOut}
-        onClick={() => window.location.reload()}>
-        <span className="launcher-reload-icon" aria-hidden="true" />
-      </button>
       <div className="launcher-masthead">
         <header className="launcher-hero" style={installation.status.backgroundUrl
           ? { "--version-background": `url(${JSON.stringify(installation.status.backgroundUrl)})` }
@@ -205,11 +193,12 @@ export default function Home({ user, onLogout }) {
         <nav aria-label="Secciones del launcher gap-5">
           <NavLink to="/" end><span aria-hidden="true">▤</span> Inicio</NavLink>
           <NavLink to="/progreso"><span aria-hidden="true">♜</span> Progreso y emblemas</NavLink>
+          <NavLink to="/capturas"><span aria-hidden="true">▧</span> Capturas</NavLink>
           <NavLink to="/ajustes"><span aria-hidden="true">⚙</span> Ajustes</NavLink>
         </nav>
       </div>
       {!hasSettingsBridge && (
-        <p className="session-status" role="status">Abre o reinicia TDTL en Electron para cargar las secciones públicas.</p>
+        <p className="session-status" role="status">Abre o reinicia TDT en Electron para cargar las secciones públicas.</p>
       )}
       {settingsError && (
         <div className="session-status">

@@ -110,9 +110,13 @@ export async function isFancyMenuMod(path) {
   }
 }
 
-function layoutFor(address, hasBackground) {
+export function canJoinFromFancyMenu(address) {
   // FancyMenu 3.7 splits its join target at the first colon, so IPv6 uses the server list.
-  const canJoinDirectly = typeof address === 'string' && /^[a-z0-9.-]+(?::\d{1,5})?$/i.test(address);
+  return typeof address === 'string' && /^[a-z0-9.-]+(?::\d{1,5})?$/i.test(address);
+}
+
+function layoutFor(address, hasBackground) {
+  const canJoinDirectly = canJoinFromFancyMenu(address);
   const action = canJoinDirectly ? 'joinserver' : 'opengui';
   const target = canJoinDirectly ? address : 'join_multiplayer_screen';
   const hidden = [

@@ -1,10 +1,33 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('launcher', {
-  copyServer: () => ipcRenderer.invoke('launcher:copy-server'),
+  getUnreadTicketCount: () => ipcRenderer.invoke('launcher:tickets:unread'),
+  onTicketsChanged: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on('launcher:tickets:changed', listener);
+    return () => ipcRenderer.removeListener('launcher:tickets:changed', listener);
+  },
+  listCaptures: () => ipcRenderer.invoke('launcher:captures:list'),
+  onCapturesChanged: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on('launcher:captures:changed', listener);
+    return () => ipcRenderer.removeListener('launcher:captures:changed', listener);
+  },
+  openSupport: (page, ticketId) => ipcRenderer.invoke('launcher:support:open', page, ticketId),
+  onOpenConversation: (callback) => {
+    const listener = (_, ticketId) => callback(ticketId);
+    ipcRenderer.on('launcher:support:conversation', listener);
+    return () => ipcRenderer.removeListener('launcher:support:conversation', listener);
+  },
+  closeSupport: () => ipcRenderer.invoke('launcher:support:close'),
   getHomeSettings: () => ipcRenderer.invoke('launcher:home-settings'),
   getHomeNews: () => ipcRenderer.invoke('launcher:home-news'),
-  getUser: () => ipcRenderer.invoke('launcher:auth:getUser'),
+  getUser: (refresh) => ipcRenderer.invoke('launcher:auth:getUser', refresh),
+  onUserChanged: (callback) => {
+    const listener = (_, user) => callback(user);
+    ipcRenderer.on('launcher:auth:changed', listener);
+    return () => ipcRenderer.removeListener('launcher:auth:changed', listener);
+  },
   login: (usuario, password) => ipcRenderer.invoke('launcher:auth:login', usuario, password),
   webLogin: () => ipcRenderer.invoke('launcher:auth:webLogin'),
   cancelWebLogin: () => ipcRenderer.invoke('launcher:auth:cancelWebLogin'),

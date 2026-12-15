@@ -161,13 +161,14 @@ function downloadUrl(artifact, apiOrigin, kind) {
   return url;
 }
 
-export function createInstallation({ root, apiOrigin, getManifest, fetchPackage, onChange, onGameChange = () => {} }) {
+export function createInstallation({ root, beforeRemove, apiOrigin, getManifest, fetchPackage, onChange, onGameChange = () => {} }) {
   const packages = join(root, 'packages');
   const settingsPath = join(root, 'profile.json');
   let status = { profile: '', phase: 'checking' };
   let job;
   let controller;
   let launchCheck;
+  let runningGame;
   let recovered = false;
   let ready;
   const reviews = new Map();
@@ -189,7 +190,7 @@ export function createInstallation({ root, apiOrigin, getManifest, fetchPackage,
       const saved = await readJson(settingsPath);
       await writeJson(settingsPath, { ...saved, [field]: profile });
     } catch (error) {
-      console.warn('No se pudo guardar el último perfil de TDTL:', error.message);
+      console.warn('No se pudo guardar el último perfil de TDT:', error.message);
     }
   }
 
@@ -654,6 +655,7 @@ export function createInstallation({ root, apiOrigin, getManifest, fetchPackage,
       job = (async () => {
         publish({ phase: 'removing' });
         await mkdir(root, { recursive: true });
+        await beforeRemove?.(profile);
         await removeLocalInstallations(root, profile, readJson);
         return getLocalInstallations(root, readJson);
       })();
@@ -694,6 +696,10 @@ export function createInstallation({ root, apiOrigin, getManifest, fetchPackage,
     },
     getGameStatus: () => gameStatus,
     isGameActive: gameActive,
+    stopGame() {
+      launchCheck?.abort();
+      runningGame?.abort();
+    },
     async play(username, profile, preferences) {
       if (gameActive()) throw new Error('Minecraft ya se está abriendo o está abierto.');
       if (job || status.phase !== 'current') throw new Error('Espera a que termine la instalación.');
@@ -723,22 +729,33 @@ export function createInstallation({ root, apiOrigin, getManifest, fetchPackage,
           publishGame({ phase: 'idle' });
           return;
         }
-        launchCheck = null;
         publishGame({ phase: 'preparing', message: 'Preparando Minecraft…' });
         const { manifest } = online;
         const { closed, logPath } = await startMinecraft({
-          root, ready, username, fetchPackage, preferences, serverAddress: manifest.serverAddress, backgroundUrl: manifest.backgroundUrl,
+          root, ready, username, fetchPackage, preferences, signal: check.signal, serverAddress: manifest.serverAddress, backgroundUrl: manifest.backgroundUrl,
           onProgress: (message) => publishGame({ phase: 'preparing', message }),
         });
-        await rememberProfile('lastPlayedProfile', profile);
-        publishGame({ phase: 'running', message: 'Minecraft abierto.' });
+        runningGame = check;
+        if (!check.signal.aborted) {
+          void rememberProfile('lastPlayedProfile', profile);
+          publishGame({ phase: 'running', message: 'Minecraft abierto.' });
+        }
         closed.then(({ code, signal }) => {
+          runningGame = null;
+          if (check.signal.aborted) {
+            publishGame({ phase: 'idle' });
+            return;
+          }
           if (code !== 0 && !signal) console.error('Minecraft se cerró con código %s. Registro: %s', code, logPath);
           publishGame(code === 0 || signal
             ? { phase: 'idle' }
             : { phase: 'error', message: 'Minecraft se cerró inesperadamente.' });
         });
       } catch (error) {
+        if (check.signal.aborted) {
+          publishGame({ phase: 'idle' });
+          return;
+        }
         console.error('Error al iniciar Minecraft:', error);
         publishGame({ phase: 'error', message: error.message || 'Minecraft no pudo preparar sus bibliotecas o recursos.' });
       } finally {

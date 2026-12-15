@@ -7,9 +7,9 @@
   "scripts": {
     "dev": "vite --port 5175 --strictPort",
     "build": "vite build",
-    "start:built": "electron . --built",
-    "start": "vite build && electron . --built",
-    "start:dev": "electron ."
+    "start:built": "node electron/start-electron.cjs . --built",
+    "start": "vite build && node electron/start-electron.cjs . --built",
+    "start:dev": "node electron/start-electron.cjs ."
   },
   "keywords": [],
   "author": "",
@@ -24,7 +24,7 @@
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
     "@vitejs/plugin-react": "^6.3.1",
-    "electron": "^45.6.1",
+    "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
     "tailwindcss": "^4.3.5",
     "vite": "^8.4.1"

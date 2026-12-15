@@ -26,7 +26,7 @@ export function useInstallation() {
   useEffect(() => {
     const launcher = window.launcher;
     if (!launcher?.inspectInstallation || !launcher.onInstallationStatus) {
-      setStatus({ profile: '', phase: 'error', error: 'Reinicia TDTL en Electron para comprobar la instalación.' });
+      setStatus({ profile: '', phase: 'error', error: 'Reinicia TDT en Electron para comprobar la instalación.' });
       return;
     }
     let active = true;

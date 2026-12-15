@@ -30,8 +30,8 @@ async function replaceFile(path, data) {
   }
 }
 
-export async function registerMinecraftServer(gamePath, address) {
-  if (!address) return;
+export async function registerMinecraftServer(gamePath, address, { removeManaged = false } = {}) {
+  if (!address && !removeManaged) return;
   const path = join(gamePath, 'servers.dat');
   const marker = join(gamePath, '.tdt-server.json');
   const [savedList, savedMarker] = await Promise.all([readLocal(path, maxListSize), readLocal(marker, 2048)]);
@@ -54,13 +54,16 @@ export async function registerMinecraftServer(gamePath, address) {
   const visible = entry => entry && typeof entry.ip === 'string' && !Number(entry.hidden);
   const managed = servers.find(entry =>
     visible(entry) && entry.name === name && (entry.ip === tracked.address || entry.ip === tracked.previousAddress));
-  if (managed?.ip === address) return;
+  if (removeManaged) {
+    if (!managed) return;
+    servers.splice(servers.indexOf(managed), 1);
+  } else if (managed?.ip === address) return;
 
-  const existing = servers.some(entry => visible(entry) && entry.ip.toLowerCase() === address.toLowerCase());
+  const existing = !removeManaged && servers.some(entry => visible(entry) && entry.ip.toLowerCase() === address.toLowerCase());
   if (existing && !managed) return;
   if (existing) {
     servers.splice(servers.indexOf(managed), 1);
-  } else {
+  } else if (!removeManaged) {
     await replaceFile(marker, JSON.stringify({ address, previousAddress: managed?.ip }));
     if (managed) {
       managed.ip = address;
@@ -73,5 +76,5 @@ export async function registerMinecraftServer(gamePath, address) {
   const output = await write(list ?? data, { compression: compressed ? 'gzip' : null });
   if (output.length > maxListSize) throw new Error('La lista de servidores de Minecraft excede el tamaño permitido.');
   await replaceFile(path, output);
-  if (existing) await rm(marker, { force: true });
+  if (existing || removeManaged) await rm(marker, { force: true });
 }

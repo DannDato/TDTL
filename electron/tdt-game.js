@@ -10,7 +10,8 @@ import { cachedCommonMod } from './tdt-common-mods.js';
 import { prepareModpack, setMinecraftLaunchOptions } from './tdt-game-modpack.js';
 import { prepareMinecraftResources } from './tdt-minecraft-resources.js';
 import { registerMinecraftServer } from './tdt-minecraft-server.js';
-import { configureFancyMenu, getFancyMenuMods, isFancyMenuMod } from './tdt-fancy-menu.js';
+import { canJoinFromFancyMenu, configureFancyMenu, getFancyMenuMods, isFancyMenuMod } from './tdt-fancy-menu.js';
+import { attachGameStop } from './tdt-game-process.js';
 import { defaultLauncherPreferences, gameDisplayModes } from '../src/launcher-preferences.js';
 import { maxGameMemoryGiB } from './tdt-launcher-preferences.js';
 
@@ -44,24 +45,30 @@ export function gameMemoryMiB(profile, manualGiB, total = totalmem()) {
   return Math.min(memoryTargets[profile], Math.max(1536, Math.floor(total / 1024 ** 2 / 2)));
 }
 
-export async function startMinecraft({ root, ready, username, fetchPackage, onProgress, serverAddress, backgroundUrl, preferences }) {
+export async function startMinecraft({ root, ready, username, fetchPackage, onProgress, serverAddress, backgroundUrl, preferences, signal }) {
   const { forge, java, profile, resourcePath } = ready;
+  signal.throwIfAborted();
   onProgress('Comprobando los mods…');
-  const { gamePath, baseMods } = await prepareGameModpack({ root, ready, fetchPackage });
+  const { gamePath, baseMods } = await prepareGameModpack({ root, ready, fetchPackage, signal });
+  signal.throwIfAborted();
   if (baseMods.length) await configureFancyMenu(gamePath, serverAddress, backgroundUrl, fetchPackage);
   const { fullscreen, width, height } = gameDisplayModes[preferences?.displayMode] ?? gameDisplayModes[defaultLauncherPreferences.displayMode];
   const resolution = { fullscreen, width, height };
   await setMinecraftLaunchOptions(gamePath, resolution);
   try {
-    await registerMinecraftServer(gamePath, serverAddress);
+    await registerMinecraftServer(gamePath, serverAddress, {
+      removeManaged: baseMods.length > 0 && canJoinFromFancyMenu(serverAddress),
+    });
   } catch (error) {
     console.warn('No se pudo actualizar la lista de servidores de Minecraft:', error.message);
   }
+  signal.throwIfAborted();
   const version = await prepareMinecraftResources({
-    resourcePath, forge, fetchPackage, signal: AbortSignal.timeout(15 * 60_000),
+    resourcePath, forge, fetchPackage, signal: AbortSignal.any([signal, AbortSignal.timeout(15 * 60_000)]),
     onProgress: (done, total) => onProgress(`Preparando recursos de Minecraft… ${Math.floor(done / Math.max(total, 1) * 100)}%`),
   });
 
+  signal.throwIfAborted();
   onProgress('Abriendo Minecraft…');
   const env = { ...process.env, JAVA_HOME: dirname(dirname(java)) };
   for (const key of ['JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS', 'CLASSPATH']) delete env[key];
@@ -73,10 +80,12 @@ export async function startMinecraft({ root, ready, username, fetchPackage, onPr
     version, resourcePath, gamePath, javaPath: java,
     gameProfile: gameProfile(username), accessToken: '0', userType: 'legacy',
     features: { offlineIdentity: { clientid: '0', auth_xuid: '0' } },
-    maxMemory, minMemory: 512, launcherName: 'TDTL', resolution,
+    maxMemory, minMemory: 512, launcherName: 'TDT', resolution,
     extraExecOption: { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] },
     spawn(command, args, options) {
+      signal.throwIfAborted();
       const process = spawn(command, args, options);
+      attachGameStop(process, signal);
       spawned = once(process, 'spawn');
       spawned.catch(() => {});
       return process;

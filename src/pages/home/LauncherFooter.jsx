@@ -1,17 +1,19 @@
 import { CircleHelp, MessageSquarePlus } from "lucide-react";
-import { tdtWebsite } from "../../tdt-website.js";
+import { useSupport } from "../../SupportView.jsx";
 
 export default function LauncherFooter() {
+  const { show: showSupport, unread } = useSupport();
   return (
     <footer className="launcher-footer">
-      <span className="launcher-footer-brand">Tierra de Todos <span>© {new Date().getFullYear()}</span></span>
+      <span className="launcher-footer-brand">TDT <span>© {new Date().getFullYear()}</span></span>
       <nav aria-label="Ayuda del launcher">
-        <a href={new URL("/tickets", tdtWebsite).href} target="_blank" rel="noreferrer">
+        <button type="button" onClick={() => showSupport("tickets")}>
           <MessageSquarePlus size={16} aria-hidden="true" /> Crear reporte
-        </a>
-        <a href={new URL("/faq", tdtWebsite).href} target="_blank" rel="noreferrer">
+          {unread && <span className="ticket-unread-dot" role="img" aria-label="Respuestas sin leer" />}
+        </button>
+        <button type="button" onClick={() => showSupport("faq")}>
           <CircleHelp size={16} aria-hidden="true" /> FAQ
-        </a>
+        </button>
       </nav>
     </footer>
   );

@@ -80,7 +80,7 @@ export default function LauncherPreferences({ gameActive }) {
           {graphicsRecommendation(preferences)}
         </p>
         <p id="graphics-help" className="settings-graphics-note">
-          Deja Automática para que TDTL elija los shaders y ajustes visuales de Calidad según tu gráfica.
+          Deja Automática para que TDT elija los shaders y ajustes visuales de Calidad según tu gráfica.
           Si tu PC tiene dos gráficas o ves errores visuales, elige AMD o NVIDIA según la que use Minecraft.
           Con General usas los ajustes base de Calidad.
         </p>
