@@ -2,7 +2,8 @@ import { execFile, spawn } from 'node:child_process';
 import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { downloadFile, extractPackage, fileCrc32 } from './tdt-package-files.js';
+import { downloadFile } from '../downloads/tdt-file-download.js';
+import { extractPackage, fileCrc32 } from './tdt-package-files.js';
 import { javaDiskReserve } from './tdt-installation-space.js';
 
 const run = promisify(execFile);

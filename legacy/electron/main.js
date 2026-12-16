@@ -2,21 +2,21 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, net, screen, shell } fr
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { getTdtWebsite, parseTdtApiBase } from './src/tdt-config.js';
+import { getTdtWebsite, parseTdtApiBase } from '../../src/shared/tdt-config.js';
 import { createTdtAuth } from './tdt-auth.js';
 import { createSessionStore } from './tdt-session-store.js';
 import { authorizeInBrowser } from './tdt-web-auth.js';
 import { createInstallation } from './tdt-installation.js';
 import { locateInstallation } from './tdt-installation-location.js';
 
-const envPath = fileURLToPath(new URL('./.env', import.meta.url));
+const envPath = fileURLToPath(new URL('../../.env', import.meta.url));
 if (existsSync(envPath)) process.loadEnvFile(envPath);
 
 const apiUrl = parseTdtApiBase(process.env.VITE_TDT_API_BASE_URL);
 const apiBase = apiUrl.href.replace(/\/+$/, '');
 const website = getTdtWebsite(apiUrl, process.env.VITE_TDT_WEBSITE_URL);
 const devUrl = 'http://localhost:5175';
-const builtPage = new URL('./dist/index.html', import.meta.url);
+const builtPage = new URL('../../dist/index.html', import.meta.url);
 const loadBuilt = app.isPackaged || process.argv.includes('--built');
 
 async function requestTdt(path, { headers, json, signal } = {}) {
@@ -113,7 +113,7 @@ const createWindow = () => {
     webPreferences: {
       preload: fileURLToPath(new URL('./preload.cjs', import.meta.url))
     },
-    icon: fileURLToPath(new URL('./public/img/cubo.webp', import.meta.url)),
+    icon: fileURLToPath(new URL('../../public/img/cubo.webp', import.meta.url)),
   })
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (URL.canParse(url)) {

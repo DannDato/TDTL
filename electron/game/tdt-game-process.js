@@ -5,12 +5,16 @@ export function attachGameStop(child, signal) {
   let closing = false;
   let fallback;
 
+  function terminate() {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+  }
+
   function stop() {
     if (closing || !child.pid || child.exitCode !== null || child.signalCode !== null) return;
     closing = true;
 
     if (process.platform !== 'win32') {
-      child.kill('SIGTERM');
+      terminate();
       return;
     }
 
@@ -19,11 +23,12 @@ export function attachGameStop(child, signal) {
     execFile(powershell, ['-NoProfile', '-NonInteractive', '-Command', command], {
       windowsHide: true,
       timeout: 4000,
-    }, () => {});
+    }, (error, output) => {
+      // Java may still be starting and have no window to close.
+      if (error || output.trim() !== 'True') terminate();
+    });
 
-    fallback = setTimeout(() => {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
-    }, 8000);
+    fallback = setTimeout(terminate, 4000);
     fallback.unref();
   }
 
@@ -33,5 +38,4 @@ export function attachGameStop(child, signal) {
   });
   signal?.addEventListener('abort', stop, { once: true });
   if (signal?.aborted) stop();
-  return stop;
 }

@@ -22,7 +22,7 @@ function formatRemaining(seconds) {
   return `${rounded} s`;
 }
 
-export default function InstallationProgress({ status, active = true }) {
+export default function InstallationProgress({ status, active = true, overlay = false }) {
   const { phase, total, received, artifact, bytesPerSecond, completion } = status;
   const [stalled, setStalled] = useState(false);
   const done = phase === "current" && Boolean(completion);
@@ -43,26 +43,34 @@ export default function InstallationProgress({ status, active = true }) {
   }, [active, phase, artifact, received, bytesPerSecond]);
 
   return (
-    <section className="launcher-card card-content launcher-download" data-active={active} inert={!active}
+    <section className={`launcher-card card-content grid content-[safe_center] gap-2.5 ${overlay
+      ? "absolute inset-0 overflow-y-auto [transition:opacity_.24s_ease,visibility_.24s] data-[active=false]:opacity-0 data-[active=false]:invisible motion-reduce:transition-none"
+      : "motion-safe:animate-[download-fade-in_.24s_ease_both]"}`} data-active={active} inert={!active}
       aria-label="Instalación del juego">
-      <div className="launcher-download-details">
+      <div className="flex items-center justify-between gap-3">
         <div>
-          <p className="launcher-download-stage" role="status">
+          <p className="m-0 text-[#f5f5f5]! text-[.95rem]!
+            font-semibold [&_>_span]:inline-block
+            [&_>_span]:animate-[download-fade-in_.22s_ease_both] motion-reduce:[&_>_span]:animate-none" role="status">
             <span key={stage} className={done ? "text-green-400" : undefined}>
               {done && <span aria-hidden="true">✓ </span>}{stage}
             </span>
           </p>
-          {hasDownload && <p>{formatDownloadSize(downloaded)} de {formatDownloadSize(total)}</p>}
+          {hasDownload && <p className="m-0 text-(--muted)! text-[.82rem]!">{formatDownloadSize(downloaded)} de {formatDownloadSize(total)}</p>}
         </div>
-        {hasDownload && <span className="launcher-download-percent text-green-400" aria-hidden="true">{percent}%</span>}
+        {hasDownload && <span className="text-[1.35rem] font-bold text-green-400" aria-hidden="true">{percent}%</span>}
       </div>
-      <div className="launcher-download-track" role="progressbar"
+      <div className="h-[9px] overflow-hidden rounded-[999px] bg-[#383f37]" role="progressbar"
         aria-label={done ? "Instalación completada" : hasDownload ? "Progreso total de descarga" : "Preparación de la instalación"}
         aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
-        <div className="launcher-download-fill bg-green-400" style={percent !== undefined ? { width: `${percent}%` } : undefined} />
+        <div className={`h-full rounded-[inherit] bg-green-400 [transition:width_.35s_cubic-bezier(.22,1,.36,1)] motion-reduce:transition-none ${percent === undefined
+          ? "w-[30%] motion-safe:animate-[download-pending_1.4s_ease-in-out_infinite_alternate]" : ""}`} style={percent !== undefined ? { width: `${percent}%` } : undefined} />
       </div>
       {showEstimate && (
-        <p className="launcher-download-estimate">
+        <p className="flex flex-wrap justify-between
+          [gap:2px_12px] m-0 text-[.78rem]!
+          tabular-nums animate-[download-fade-in_.22s_ease_both]
+          motion-reduce:animate-none">
           <span>{number.format(bytesPerSecond / 1_000_000)} MB/s</span>
           <span>≈ {formatRemaining((total - downloaded) / bytesPerSecond)} restantes</span>
         </p>

@@ -1,0 +1,20 @@
+type = fancymenu_layout
+
+layout-meta {
+  identifier = tdt_return_to_menu
+  is_enabled = true
+}
+
+element {
+  element_type = custom_button
+  instance_identifier = tdt_back_to_title
+  anchor_point = mid-centered
+  sticky_anchor = true
+  x = -80
+  y = -10
+  width = 160
+  height = 20
+  label = Volver al inicio
+  buttonaction = opengui
+  value = title_screen
+}

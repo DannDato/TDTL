@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import yauzl from 'yauzl';
-import { downloadFile } from './tdt-package-files.js';
+import { downloadFile } from '../downloads/tdt-file-download.js';
 
 const modFiles = [
   ['fancymenu', 'Wq5SjeWM/Qx3MRra0', 'fancymenu_forge_3.7.0_MC_1.21.1.jar', 3593137, 'c8f39ab119b9f1df710fe99f9f873a8eeac6f335711aa602ba3c8fdb022dab2deab48751085c4d031a1db339a5aa502d3592001cf3e221bad52a5799b64d3202'],
@@ -13,6 +13,8 @@ const bundledModIds = new Set(modFiles.map(([id]) => id));
 const modDeclaration = /^[ \t]*\[\[mods\]\][ \t]*(?:#[^\r\n]*)?$(?<fields>[\s\S]*?)(?=^[ \t]*\[|(?![\s\S]))/gm;
 const modId = /^\s*modId\s*=\s*["']([^"']+)["']/m;
 const titleScreen = 'net.minecraft.client.gui.screens.TitleScreen';
+const multiplayerScreen = 'join_multiplayer_screen';
+const disconnectScreen = 'tdt_return_to_menu';
 const assetFolder = 'config/fancymenu/assets/tdtl';
 const maxBackgroundSize = 8 * 1024 * 1024;
 
@@ -63,8 +65,12 @@ async function readIfPresent(path) {
 }
 
 async function readMenuImage(filename) {
-  return await readIfPresent(new URL(`../public/img/${filename}`, import.meta.url))
-    ?? readFile(new URL(`../dist/img/${filename}`, import.meta.url));
+  return await readIfPresent(new URL(`../../public/img/${filename}`, import.meta.url))
+    ?? readFile(new URL(`../../dist/img/${filename}`, import.meta.url));
+}
+
+export function describeFancyMenuMods(minecraftVersion) {
+  return minecraftVersion === '1.21.1' ? modFiles.map(([, , fileName, sizeBytes]) => ({ fileName, sizeBytes })) : [];
 }
 
 export async function getFancyMenuMods({ forge, resourcePath, fetchPackage }) {
@@ -115,88 +121,36 @@ export function canJoinFromFancyMenu(address) {
   return typeof address === 'string' && /^[a-z0-9.-]+(?::\d{1,5})?$/i.test(address);
 }
 
-function layoutFor(address, hasBackground) {
-  const canJoinDirectly = canJoinFromFancyMenu(address);
-  const action = canJoinDirectly ? 'joinserver' : 'opengui';
-  const target = canJoinDirectly ? address : 'join_multiplayer_screen';
-  const hidden = [
-    'minecraft_logo_widget', 'minecraft_splash_widget', 'minecraft_branding_widget',
-    'minecraft_realms_notification_icons_widget', 'title_screen_copyright_button',
-    'mc_titlescreen_singleplayer_button', 'mc_titlescreen_multiplayer_button',
-    'mc_titlescreen_realms_button', 'mc_titlescreen_options_button', 'mc_titlescreen_quit_button',
-    'forge_titlescreen_mods_button',
-  ];
-  const left = 24;
-  const secondary = [
-    ['options', 'Opciones', left, 'opengui', 'options_screen'],
-    ['quit', 'Salir', left + 109, 'quitgame', ''],
-  ];
-  // FancyMenu 3.7 identifica estos iconos por sus coordenadas en el menú de referencia de 1000×1000.
-  const shortcutWidgets = [376382, 604382];
-  const button = (id, label, x, y, width, height, action, value) => `element {
-  element_type = custom_button
-  instance_identifier = tdt_${id}
-  anchor_point = mid-left
-  sticky_anchor = true
-  x = ${x}
-  y = ${y}
-  width = ${width}
-  height = ${height}
-  label = ${label}
-  buttonaction = ${action}
-  value = ${value}
-}`;
-  return `type = fancymenu_layout
-
-layout-meta {
-  identifier = title_screen
-  is_enabled = true
+async function readMenuTemplate(filename) {
+  const template = await readIfPresent(new URL(`../../public/fancymenu/${filename}`, import.meta.url))
+    ?? await readFile(new URL(`../../dist/fancymenu/${filename}`, import.meta.url));
+  return template.toString('utf8').replaceAll('\r\n', '\n');
 }
 
-${hasBackground ? `menu_background {
-  background_type = image
-  image_path = [source:local]${assetFolder}/fondo.png
-  parallax = false
-  slide = false
-}` : ''}
+async function layoutFor(address) {
+  const layout = await readMenuTemplate('tdtl-main.txt');
+  const direct = canJoinFromFancyMenu(address);
+  const action = direct ? 'joinserver' : 'opengui';
+  const target = direct ? address : multiplayerScreen;
+  const buttons = [...layout.matchAll(/^element[ \t]*\{[\s\S]*?^\}/gm)].filter(([block]) =>
+    /^[ \t]*element_type[ \t]*=[ \t]*custom_button[ \t]*$/m.test(block));
+  const managedButton = buttons.find(([block]) => /^[ \t]*instance_identifier[ \t]*=[ \t]*tdt_join[ \t]*$/m.test(block));
+  const labeledButtons = buttons.filter(([block]) => /^[ \t]*label[ \t]*=[ \t]*Entrar[ \t]*$/m.test(block));
+  const button = managedButton ?? (labeledButtons.length === 1 ? labeledButtons[0] : null);
+  if (!button) throw new Error('La plantilla de FancyMenu requiere un botón Entrar.');
 
-customization {
-  action = backgroundoptions
-  keepaspectratio = true
-}
-
-element {
-  element_type = image
-  instance_identifier = tdt_wordmark
-  anchor_point = mid-left
-  sticky_anchor = true
-  x = ${left}
-  y = -49
-  width = 215
-  height = 18
-  source = [source:local]${assetFolder}/logo.png
-}
-
-${button('join', 'Entrar', left, -3, 210, 24, action, target)}
-
-${secondary.map(([id, label, x, action, value]) => button(id, label, x, 27, 101, 20, action, value)).join('\n\n')}
-
-${shortcutWidgets.map((id, index) => `vanilla_button {
-  instance_identifier = ${id}
-  anchor_point = mid-left
-  sticky_anchor = true
-  x = ${left + index * 26}
-  y = 54
-  width = 20
-  height = 20
-}`).join('\n\n')}
-
-${hidden.map(id => `vanilla_button {
-  instance_identifier = ${id}
-  anchor_point = vanilla
-  is_hidden = true
-}`).join('\n\n')}
-`;
+  const [block] = button;
+  const script = /^([ \t]*(?:\[executable_action_instance:[^\]\n]+\][ \t]*)?)\[action_type:(?:joinserver|opengui)\][ \t]*=[^\n]*$/m;
+  const legacy = /^[ \t]*(?:buttonaction|value)[ \t]*=.*\n/gm;
+  const configured = script.test(block)
+    ? block.replace(script, (_, prefix) => `${prefix}[action_type:${action}] = ${target}`)
+    : block.replace(legacy, '').replace(/}$/, `  buttonaction = ${action}\n  value = ${target}\n}`);
+  const background = /^menu_background[ \t]*\{([\s\S]*?)^\}/m;
+  const updated = layout.replace(block, () => configured);
+  const image = `  background_type = image\n  image_path = [source:local]${assetFolder}/fondo.png\n`;
+  return background.test(updated)
+    ? updated.replace(background, (_, fields) => `menu_background {\n${image}${fields.replace(/^[ \t]*(?:background_type|image_path)[ \t]*=.*\n/gm, '').replace(/^\n/, '')}}`)
+    : `${updated.trimEnd()}\n\nmenu_background {\n${image}}\n`;
 }
 
 async function updateFile(path, value) {
@@ -211,7 +165,41 @@ async function updateFile(path, value) {
   }
 }
 
-export async function configureFancyMenu(gamePath, address, backgroundUrl, fetchPackage) {
+async function configureDisconnectScreen(configuration, layouts, enabled) {
+  const path = join(configuration, 'custom_gui_screens.txt');
+  const previous = (await readIfPresent(path))?.toString('utf8');
+  if (!previous && !enabled) return;
+
+  const gui = new RegExp(`^custom_gui[ \\t]*\\{[^}]*^\\s*identifier[ \\t]*=[ \\t]*${disconnectScreen}[ \\t]*\\r?$[^}]*\\}\\r?\\n?`, 'gm');
+  const overrides = /^overridden_screens[ \t]*\{([^}]*)\}/m;
+  const managedOverride = new RegExp(`^[ \\t]*${multiplayerScreen}[ \\t]*=[ \\t]*${disconnectScreen}[ \\t]*\\r?\\n`, 'gm');
+  const multiplayerOverride = new RegExp(`^[ \\t]*${multiplayerScreen}[ \\t]*=.*(?:\\r?\\n|$)`, 'gm');
+  let settings = (previous ?? 'type = custom_gui_screens\n').replace(gui, '');
+  if (!overrides.test(settings) && enabled) settings += '\n\noverridden_screens {\n}\n';
+  settings = settings.replace(overrides, (_, entries) => {
+    const remaining = entries.replace(enabled ? multiplayerOverride : managedOverride, '');
+    const entry = enabled ? `  ${multiplayerScreen} = ${disconnectScreen}\n` : '';
+    return `overridden_screens {${remaining}${entry}}`;
+  });
+
+  const layout = join(layouts, 'tdt-return-to-menu.txt');
+  if (enabled) {
+    settings = `${settings.trimEnd()}\n\ncustom_gui {
+  identifier = ${disconnectScreen}
+  title = Tierra de Todos
+  allow_esc = false
+}\n`;
+    const template = await readMenuTemplate('tdt-return-to-menu.txt');
+    const identifier = /(^layout-meta[ \t]*\{[^}]*?^[ \t]*identifier[ \t]*=[ \t]*)[^\n]+/m;
+    if (!identifier.test(template)) throw new Error('La plantilla de regreso de FancyMenu requiere un identificador de pantalla.');
+    await updateFile(layout, template.replace(identifier, (_, prefix) => prefix + disconnectScreen));
+  } else {
+    await rm(layout, { force: true });
+  }
+  await updateFile(path, settings);
+}
+
+export async function configureFancyMenu(gamePath, address, backgroundUrl, fetchPackage, { modpackMode = false } = {}) {
   const configuration = join(gamePath, 'config', 'fancymenu');
   const assets = join(gamePath, assetFolder);
   const layouts = join(configuration, 'customization');
@@ -223,8 +211,12 @@ export async function configureFancyMenu(gamePath, address, backgroundUrl, fetch
   }
   const optionsPath = join(configuration, 'options.txt');
   let options = (await readIfPresent(optionsPath))?.toString('utf8') ?? '';
-  for (const [section, key] of [['customization', 'show_customization_overlay'], ['tutorial', 'show_welcome_screen']]) {
-    const line = `B:${key} = 'false';`;
+  for (const [section, key, value] of [
+    ['customization', 'modpack_mode', modpackMode],
+    ['customization', 'show_customization_overlay', false],
+    ['tutorial', 'show_welcome_screen', false],
+  ]) {
+    const line = `B:${key} = '${value}';`;
     const setting = new RegExp(`^B:${key}\\s*=.*$`, 'm');
     const heading = `##[${section}]`;
     if (setting.test(options)) {
@@ -235,11 +227,20 @@ export async function configureFancyMenu(gamePath, address, backgroundUrl, fetch
       options += `\n${heading}\n\n${line}\n`;
     }
   }
-  const background = await loadBackground(backgroundUrl, fetchPackage);
+  const [layout, background] = await Promise.all([layoutFor(address), loadBackground(backgroundUrl, fetchPackage)]);
+  for (const directory of ['public', 'dist']) {
+    try {
+      await cp(new URL(`../../${directory}/fancymenu/assets/`, import.meta.url), assets, { recursive: true });
+      break;
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
   if (background) await updateFile(join(assets, 'fondo.png'), background);
   await Promise.all([
+    configureDisconnectScreen(configuration, layouts, canJoinFromFancyMenu(address)),
     updateFile(optionsPath, options),
-    updateFile(join(layouts, 'tdtl-main.txt'), layoutFor(address, Boolean(background))),
+    updateFile(join(layouts, 'tdtl-main.txt'), layout),
     readMenuImage('tdtLine.png').then(data => updateFile(join(assets, 'logo.png'), data)),
   ]);
 }

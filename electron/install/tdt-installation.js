@@ -1,13 +1,16 @@
+import { compareInstallationMods } from './tdt-mod-changes.js';
 import { getVisualId, missingCommonMods, readCommonMods } from './tdt-common-mods.js';
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { installationProfiles, isInstallationProfile } from '../src/installation-profiles.js';
-import { downloadFile, extractPackage, hasPackageFiles, writeDownload } from './tdt-package-files.js';
+import { installationProfiles, isInstallationProfile } from '../../src/shared/installation-profiles.js';
+import { downloadFile, writeDownload } from '../downloads/tdt-file-download.js';
+import { extractPackage, hasPackageFiles } from './tdt-package-files.js';
 import { findInstalledJava, findVerifiedJava, installForge, installJava, prepareJava, readForgeChecksum, resolveForge } from './tdt-forge.js';
-import { prepareGameModpack, startMinecraft } from './tdt-game.js';
-import { parseBackgroundUrl } from './tdt-fancy-menu.js';
+import { prepareGameModpack, startMinecraft } from '../game/tdt-game.js';
+import { visualMod } from '../game/tdt-game-modpack.js';
+import { describeFancyMenuMods, parseBackgroundUrl } from '../game/tdt-fancy-menu.js';
 import { getLocalInstallations, removeLocalInstallations } from './tdt-installation-cleanup.js';
 import { diskHeadroom, forgeDiskReserve, inspectZipSpace, installationDisk, javaDiskReserve } from './tdt-installation-space.js';
 
@@ -133,6 +136,8 @@ function validateManifest(remote, profile) {
     profile,
     manifestId: remote.manifestId.toLowerCase(),
     version: remote.version,
+    publishedAt: typeof remote.publishedAt === 'string' ? remote.publishedAt : null,
+    graphicsVariant: ['amd', 'nvidia'].includes(remote.graphicsVariant) ? remote.graphicsVariant : null,
     ...(remote.commonMods !== undefined || remote.visualId !== undefined
       ? { commonMods: readCommonMods(remote), visualId: getVisualId(remote) }
       : {}),
@@ -161,7 +166,7 @@ function downloadUrl(artifact, apiOrigin, kind) {
   return url;
 }
 
-export function createInstallation({ root, beforeRemove, apiOrigin, getManifest, fetchPackage, onChange, onGameChange = () => {} }) {
+export function createInstallation({ root, beforeRemove, apiOrigin, getManifest, fetchPackage, lockFancyMenu, onChange, onGameChange = () => {} }) {
   const packages = join(root, 'packages');
   const settingsPath = join(root, 'profile.json');
   let status = { profile: '', phase: 'checking' };
@@ -175,6 +180,11 @@ export function createInstallation({ root, beforeRemove, apiOrigin, getManifest,
   let gameStatus = { phase: 'idle' };
 
   const gameActive = () => ['checking', 'preparing', 'running'].includes(gameStatus.phase);
+  function stopGame() {
+    launchCheck?.abort();
+    runningGame?.abort();
+  }
+
   function publishGame(value) {
     gameStatus = value;
     onGameChange(value);
@@ -638,7 +648,46 @@ export function createInstallation({ root, beforeRemove, apiOrigin, getManifest,
     return job;
   }
 
+  async function describe(manifest, visualUrl, signal) {
+    if (!manifest) return null;
+    const fingerprint = getVisualId(manifest);
+    const inventory = await readJson(join(packages, 'modpack-' + fingerprint, 'files.json'));
+    const visualMods = await (async () => {
+      if (Array.isArray(inventory)) return inventory.map(visualMod).filter(Boolean);
+      if (!visualUrl) return null;
+      const result = await inspectZipSpace(fetchPackage, visualUrl, manifest.modpack.sizeBytes, 4096, signal, { includeMods: true });
+      return result.mods;
+    })().catch(() => null);
+    return {
+      version: manifest.version,
+      publishedAt: manifest.publishedAt ?? null,
+      graphicsVariant: manifest.graphicsVariant ?? null,
+      minecraftVersion: manifest.game?.version ?? null,
+      forgeVersion: manifest.game?.loader?.version ?? null,
+      javaVersion: manifest.game?.javaMajor ?? null,
+      forgeBytes: manifest.game?.sizeBytes ?? null,
+      modpackBytes: manifest.modpack?.sizeBytes ?? null,
+      commonMods: readCommonMods(manifest).map(({ id, fileName, sizeBytes }) => ({ fileName, sizeBytes, revision: id })),
+      visualMods,
+      launcherMods: describeFancyMenuMods(manifest.game?.version),
+    };
+  }
+
   return {
+    async details(profile) {
+      if (!isInstallationProfile(profile)) throw new Error('Perfil inválido.');
+      const review = reviews.get(profile);
+      const local = await readJson(join(root, profile + '.manifest.json'));
+      const signal = AbortSignal.timeout(12_000);
+      const [installed, published] = await Promise.all([
+        describe(local, null, signal).catch(() => null),
+        describe(review?.online.manifest, review?.online.urls?.modpack, signal),
+      ]);
+      const modChanges = installed && published && !sameRevision(local, review.online.manifest)
+        ? compareInstallationMods(installed, published)
+        : null;
+      return { profile, installed, published, modChanges, estimate: review?.estimate ?? null };
+    },
     list: () => getLocalInstallations(root, readJson),
     ensureGraphicsChangeAllowed() {
       if (job || gameActive()) throw new Error('Cierra Minecraft o espera a que termine la operación para cambiar la variante gráfica.');
@@ -696,9 +745,13 @@ export function createInstallation({ root, beforeRemove, apiOrigin, getManifest,
     },
     getGameStatus: () => gameStatus,
     isGameActive: gameActive,
-    stopGame() {
-      launchCheck?.abort();
-      runningGame?.abort();
+    isInstalling: () => Boolean(job),
+    stopGame,
+    async stopGameAndWait() {
+      stopGame();
+      const timeout = AbortSignal.timeout(15_000);
+      while (gameActive() && !timeout.aborted) await delay(100);
+      if (gameActive()) throw new Error('Minecraft sigue abierto. Ciérralo y vuelve a intentar cerrar sesión.');
     },
     async play(username, profile, preferences) {
       if (gameActive()) throw new Error('Minecraft ya se está abriendo o está abierto.');
@@ -732,7 +785,7 @@ export function createInstallation({ root, beforeRemove, apiOrigin, getManifest,
         publishGame({ phase: 'preparing', message: 'Preparando Minecraft…' });
         const { manifest } = online;
         const { closed, logPath } = await startMinecraft({
-          root, ready, username, fetchPackage, preferences, signal: check.signal, serverAddress: manifest.serverAddress, backgroundUrl: manifest.backgroundUrl,
+          root, ready, username, fetchPackage, preferences, lockFancyMenu, signal: check.signal, serverAddress: manifest.serverAddress, backgroundUrl: manifest.backgroundUrl,
           onProgress: (message) => publishGame({ phase: 'preparing', message }),
         });
         runningGame = check;

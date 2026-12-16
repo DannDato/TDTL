@@ -1,19 +1,22 @@
+import { LoadingStatus } from "../../elements/LoadingSpinner.jsx";
 import { useEffect, useRef, useState } from "react";
-import { graphicsModes, graphicsRecommendation, graphicsVendorNames } from "../../graphics-modes.js";
+import { graphicsModes, graphicsRecommendation, graphicsVendorNames } from "../../shared/graphics-modes.js";
 import Switch from "../../elements/Switch.jsx";
-import { defaultLauncherPreferences, gameDisplayModes } from "../../launcher-preferences.js";
+import { defaultLauncherPreferences, gameDisplayModes } from "../../shared/launcher-preferences.js";
 
 const windowActions = [
   ["minimize", "Minimizar al abrir Minecraft"],
   ["close", "Cerrar al abrir Minecraft"],
 ];
 
-export default function LauncherPreferences({ gameActive }) {
+export default function LauncherPreferences({ gameActive, lifecycleDisabled }) {
   const [preferences, setPreferences] = useState(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const pending = useRef(false);
+  const [lifecycleAction, setLifecycleAction] = useState(null);
+  const [lifecycleError, setLifecycleError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -44,6 +47,18 @@ export default function LauncherPreferences({ gameActive }) {
     }
   }
 
+  async function changeLauncher(action) {
+    if (lifecycleAction || lifecycleDisabled || saving || gameActive) return;
+    setLifecycleAction(action);
+    setLifecycleError("");
+    try {
+      await window.launcher[action]();
+    } catch (failure) {
+      setLifecycleError(failure.message?.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "") || "No se pudo completar la acción en TDT.");
+      setLifecycleAction(null);
+    }
+  }
+
   if (!preferences) {
     return (
       <section className="settings-section">
@@ -54,7 +69,7 @@ export default function LauncherPreferences({ gameActive }) {
             setError("");
             setAttempt(current => current + 1);
           }}>Reintentar</button>
-        </> : <p role="status">Cargando ajustes…</p>}
+        </> : <LoadingStatus>Cargando ajustes…</LoadingStatus>}
       </section>
     );
   }
@@ -102,6 +117,15 @@ export default function LauncherPreferences({ gameActive }) {
                 disabled={disabled} onChange={restoreLauncher => save({ restoreLauncher })} />
             </div>
           )}
+          <div className="settings-launcher-actions">
+            <button className="quiet-button" type="button" disabled={disabled || lifecycleDisabled || Boolean(lifecycleAction)}
+              onClick={() => changeLauncher("restartLauncher")}>Reiniciar TDT</button>
+            {!gameActive && (
+              <button className="quiet-button" type="button" disabled={disabled || lifecycleDisabled || Boolean(lifecycleAction)}
+                onClick={() => changeLauncher("closeLauncher")}>Cerrar TDT</button>
+            )}
+          </div>
+          {lifecycleError && <p role="alert" className="settings-error">{lifecycleError}</p>}
         </section>
         <section className="settings-section" aria-labelledby="game-preferences-title">
           <h2 id="game-preferences-title">Minecraft</h2>

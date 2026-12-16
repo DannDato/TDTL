@@ -1,6 +1,7 @@
+import { LoadingStatus } from "../../elements/LoadingSpinner.jsx";
 import { useEffect, useRef, useState } from "react";
 import { Images, X } from "lucide-react";
-import { installationProfiles } from "../../installation-profiles.js";
+import { installationProfiles } from "../../shared/installation-profiles.js";
 
 const dateFormat = new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeStyle: "short" });
 const imageUrl = image => "tdt-captura://galeria/" + image.id;
@@ -59,7 +60,7 @@ export default function Gallery() {
       {failed && <div role="status">No se pudieron consultar todas las capturas.{" "}
         <button type="button" className="quiet-button" onClick={() => listCaptures.current?.()}>Reintentar</button>
       </div>}
-      {images === null && !failed && <p role="status">Cargando capturas…</p>}
+      {images === null && !failed && <LoadingStatus>Cargando capturas…</LoadingStatus>}
       {images?.length === 0 && !failed && <p className="capture-empty">Presiona F2 en Minecraft para tomar tu primera captura.</p>}
       {images?.length > 0 && (
         <div className="capture-masonry">

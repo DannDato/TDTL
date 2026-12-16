@@ -1,32 +1,32 @@
-import { app, BrowserWindow, Notification, dialog, ipcMain, net, protocol, screen, shell } from 'electron';
+import { app, BrowserWindow, Notification, Menu, Tray, dialog, ipcMain, net, protocol, screen, shell } from 'electron';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { existsSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { detectGraphicsVendor, graphicsVendorForProfile } from '../src/graphics-modes.js';
-import { getTdtWebsite, parseTdtApiBase } from '../src/tdt-config.js';
-import { createTdtAuth } from './tdt-auth.js';
+import { detectGraphicsVendor, graphicsVendorForProfile } from '../../src/shared/graphics-modes.js';
+import { getTdtWebsite, parseTdtApiBase } from '../../src/shared/tdt-config.js';
+import { createTdtAuth } from '../account/tdt-auth.js';
 import { createSupportView } from './tdt-support-view.js';
-import { createSessionEvents } from './tdt-session-events.js';
-import { createSessionStore } from './tdt-session-store.js';
-import { authorizeInBrowser } from './tdt-web-auth.js';
+import { createSessionEvents } from '../account/tdt-session-events.js';
+import { createSessionStore } from '../account/tdt-session-store.js';
+import { authorizeInBrowser } from '../account/tdt-web-auth.js';
 import { createScreenshotArchive } from './tdt-screenshots.js';
-import { createInstallation } from './tdt-installation.js';
-import { locateInstallation } from './tdt-installation-location.js';
+import { createInstallation } from '../install/tdt-installation.js';
+import { locateInstallation } from '../install/tdt-installation-location.js';
 import { maxGameMemoryGiB, openLauncherPreferences } from './tdt-launcher-preferences.js';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'tdt-captura', privileges: { standard: true, secure: true } }]);
 
-const envPath = fileURLToPath(new URL('../.env', import.meta.url));
+const envPath = fileURLToPath(new URL('../../.env', import.meta.url));
 if (existsSync(envPath)) process.loadEnvFile(envPath);
 
 const apiUrl = parseTdtApiBase(process.env.VITE_TDT_API_BASE_URL);
 const apiBase = apiUrl.href.replace(/\/+$/, '');
 const website = getTdtWebsite(apiUrl, process.env.VITE_TDT_WEBSITE_URL);
 const devUrl = 'http://localhost:5175';
-const builtPage = new URL('../dist/index.html', import.meta.url);
+const builtPage = new URL('../../dist/index.html', import.meta.url);
 const loadBuilt = app.isPackaged || process.argv.includes('--built');
-const icon = fileURLToPath(new URL(app.isPackaged ? '../dist/img/tdtl-icon.png' : '../public/img/tdtl-icon.png', import.meta.url));
+const icon = fileURLToPath(new URL(app.isPackaged ? '../../dist/img/tdtl-icon.png' : '../../public/img/tdtl-icon.png', import.meta.url));
 
 if (process.platform === 'win32') app.setAppUserModelId('com.dannprod.tdtl');
 
@@ -68,7 +68,7 @@ const ticketNotifications = new Set();
 
 function showTicketReply(ticketId) {
   if (process.platform !== 'win32' || !Notification.isSupported()) return;
-  const win = BrowserWindow.getAllWindows().find(window => window.isMinimized() && isLauncherUrl(window.webContents.getURL()));
+  const win = BrowserWindow.getAllWindows().find(window => (window.isMinimized() || !window.isVisible()) && isLauncherUrl(window.webContents.getURL()));
   const token = getSupportToken();
   if (!win || !token) return;
 
@@ -83,8 +83,7 @@ function showTicketReply(ticketId) {
   notice.once('click', () => {
     release();
     if (win.isDestroyed() || getSupportToken() !== token || !isLauncherUrl(win.webContents.getURL())) return;
-    win.restore();
-    win.focus();
+    showLauncherWindow(win);
     win.webContents.send('launcher:support:conversation', ticketId);
   });
   notice.show();
@@ -121,8 +120,14 @@ const supportView = createSupportView(website, getSupportToken, titleBarHeight);
 let installation;
 let screenshots;
 let screenshotTimer;
+let gameAccessTimer;
 let preferences;
 let managedWindow;
+let tray;
+let quitting = false;
+let quitAfterGame = false;
+let logoutInProgress = false;
+let logoutAttempt = 0;
 let graphicsDetection;
 const publishedGraphics = new Map();
 app.on('gpu-info-update', () => { graphicsDetection = undefined; });
@@ -158,6 +163,7 @@ const createInstallationService = (root) => createInstallation({
   root,
   apiOrigin: apiUrl.origin,
   getManifest: getGameManifest,
+  lockFancyMenu: loadBuilt,
   fetchPackage: (url, options) => net.fetch(url, options),
   beforeRemove: profile => screenshots.collect(profile, { immediate: true }),
   onChange: (status) => {
@@ -170,9 +176,19 @@ const createInstallationService = (root) => createInstallation({
       if (isLauncherUrl(win.webContents.getURL())) win.webContents.send('launcher:game:status', status);
     }
     try {
-      applyGameWindowAction(status.phase);
+      if (!quitting) applyGameWindowAction(status.phase);
     } catch (error) {
       console.warn('No se pudo cambiar la ventana del launcher:', error.message);
+    }
+    if (installation.isGameActive()) {
+      gameAccessTimer ??= setInterval(() => {
+        void auth.getUser(true).then(user => {
+          if (user?.status !== 'ACTIVE') installation.stopGame();
+        }).catch(() => {});
+      }, 4000).unref();
+    } else {
+      clearInterval(gameAccessTimer);
+      gameAccessTimer = undefined;
     }
     if (status.phase === 'running' && !screenshotTimer) {
       screenshotTimer = setInterval(() => collectScreenshots(), 2500);
@@ -211,6 +227,8 @@ function handleLauncherCall(channel, handler, withWindow = false) {
   });
 }
 
+handleLauncherCall('launcher:restart', restartLauncher);
+handleLauncherCall('launcher:close', closeLauncher);
 handleLauncherCall('launcher:support:open', supportView.open, true);
 handleLauncherCall('launcher:support:close', supportView.close, true);
 handleLauncherCall('launcher:tickets:unread', async () => {
@@ -220,9 +238,20 @@ handleLauncherCall('launcher:tickets:unread', async () => {
 });
 
 for (const [action, handler] of Object.entries(auth)) {
-  handleLauncherCall(`launcher:auth:${action}`, action === 'logout' ? async () => {
-    await installation.cancel();
-    return handler();
+  handleLauncherCall(`launcher:auth:${action}`, action === 'logout' ? async (closeGame) => {
+    if (logoutInProgress) throw new Error('TDT ya está cerrando la sesión.');
+    if (installation.isGameActive() && closeGame !== true) {
+      throw new Error('Confirma el cierre de Minecraft para cerrar sesión.');
+    }
+    logoutInProgress = true;
+    logoutAttempt += 1;
+    try {
+      await installation.stopGameAndWait();
+      await installation.cancel();
+      return await handler();
+    } finally {
+      logoutInProgress = false;
+    }
   } : handler);
 }
 
@@ -246,6 +275,7 @@ handleLauncherCall('launcher:captures:list', async () => {
   await screenshots.collect();
   return screenshots.list();
 });
+handleLauncherCall('launcher:installation:details', (profile) => installation.details(profile));
 handleLauncherCall('launcher:installation:list', () => installation.list());
 handleLauncherCall('launcher:installation:remove', (profile) => installation.remove(profile));
 handleLauncherCall('launcher:game:get-status', () => installation.getGameStatus());
@@ -280,7 +310,11 @@ handleLauncherCall('launcher:progress:get', async () => {
   }));
 });
 handleLauncherCall('launcher:game:play', async (profile) => {
+  if (logoutInProgress) throw new Error('TDT está cerrando la sesión.');
+  const attempt = logoutAttempt;
   const user = await requireActiveAccount();
+  if (logoutInProgress || attempt !== logoutAttempt) throw new Error('La sesión cambió. Vuelve a iniciar sesión para jugar.');
+  if (quitting) throw new Error('TDT se está cerrando.');
   return installation.play(user.username, profile, preferences.get());
 });
 
@@ -291,19 +325,73 @@ function applyGameWindowAction(phase) {
     if (!win || launcherAction === 'keep') return;
     managedWindow = restoreLauncher ? { win, launcherAction } : null;
     if (launcherAction === 'minimize') win.minimize();
+    else if (tray) win.hide();
     else win.close();
   } else if (managedWindow && (phase === 'idle' || phase === 'error')) {
     const { win, launcherAction } = managedWindow;
     managedWindow = null;
     if (launcherAction === 'close') {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow().catch(console.error);
+      if (!win.isDestroyed()) showLauncherWindow(win);
+      else if (BrowserWindow.getAllWindows().length === 0) showLauncherWindow();
     } else if (!win.isDestroyed() && win.isMinimized()) {
       win.restore();
     }
   }
 }
 
-//creamos la ventana
+function showLauncherWindow(win = BrowserWindow.getAllWindows()[0]) {
+  if (!win) {
+    if (installation) createWindow().catch(console.error);
+    return;
+  }
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+function restartLauncher() {
+  if (installation?.isGameActive()) throw new Error('Cierra Minecraft antes de reiniciar TDT.');
+  if (installation?.isInstalling()) throw new Error('Espera a que termine la operación de instalación.');
+  app.relaunch();
+  app.quit();
+}
+
+function closeLauncher() {
+  if (installation?.isInstalling()) throw new Error('Espera a que termine la operación de instalación.');
+  app.quit();
+}
+
+function createLauncherTray() {
+  tray = new Tray(icon);
+  tray.setToolTip('TDT');
+  tray.on('click', () => showLauncherWindow());
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Abrir TDT', click: () => showLauncherWindow() },
+    {
+      label: 'Reiniciar TDT',
+      click: () => {
+        try {
+          restartLauncher();
+        } catch (error) {
+          void dialog.showMessageBox({ type: 'info', title: 'TDT', message: error.message });
+        }
+      },
+    },
+    { type: 'separator' },
+    {
+      label: 'Cerrar TDT',
+      click: () => {
+        try {
+          closeLauncher();
+        } catch (error) {
+          void dialog.showMessageBox({ type: 'info', title: 'TDT', message: error.message });
+        }
+      },
+    },
+  ]));
+}
+
+
 const createWindow = () => {
   const workArea = screen.getPrimaryDisplay().workArea;
   const width = Math.round(workArea.width * 0.70);
@@ -334,7 +422,14 @@ const createWindow = () => {
   win.webContents.on('will-navigate', (event, url) => {
     if (!isLauncherUrl(url)) event.preventDefault();
   });
-  win.removeMenu();
+  win.on('session-end', () => installation?.stopGame());
+  win.on('close', event => {
+    if (!tray || quitting) return;
+    event.preventDefault();
+    managedWindow = null;
+    win.hide();
+  });
+  // win.removeMenu();
   if (loadBuilt) {
     return win.loadFile(fileURLToPath(builtPage))
   }
@@ -344,15 +439,7 @@ const createWindow = () => {
 
 //ejecutamos la ventana cuando esté listo
 if (app.requestSingleInstanceLock()) {
-  app.on('second-instance', () => {
-    const win = BrowserWindow.getAllWindows()[0];
-    if (!win) {
-      if (installation) createWindow();
-      return;
-    }
-    if (win.isMinimized()) win.restore();
-    win.focus();
-  })
+  app.on('second-instance', () => showLauncherWindow());
   app.whenReady().then(async () => {
     const scope = createHash('sha256').update(apiBase).digest('hex').slice(0, 16);
     const userData = app.getPath('userData');
@@ -372,9 +459,10 @@ if (app.requestSingleInstanceLock()) {
     });
     installation = createInstallationService(root);
     void collectScreenshots();
-    createWindow()
+    if (process.platform === 'win32') createLauncherTray();
+    await createWindow();
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+      showLauncherWindow();
     })
   }).catch((error) => {
     console.error('No se pudo preparar el almacenamiento de TDT:', error);
@@ -388,7 +476,12 @@ if (app.requestSingleInstanceLock()) {
 //_______________EVENTOS___________________
 
 function quitWhenIdle() {
-  if (process.platform !== 'darwin' && BrowserWindow.getAllWindows().length === 0 && !installation?.isGameActive()) {
+  if (quitAfterGame && !installation?.isGameActive()) {
+    quitAfterGame = false;
+    app.quit();
+    return;
+  }
+  if (!tray && process.platform !== 'darwin' && BrowserWindow.getAllWindows().length === 0 && !installation?.isGameActive()) {
     app.quit();
   }
 }
@@ -396,6 +489,12 @@ function quitWhenIdle() {
 // Conserva el bloqueo de instancia de Electron mientras la partida siga abierta.
 app.on('window-all-closed', quitWhenIdle);
 app.on('before-quit', (event) => {
-  if (installation?.isGameActive()) event.preventDefault();
+  quitting = true;
+  if (installation?.isGameActive()) {
+    event.preventDefault();
+    if (quitAfterGame) return;
+    quitAfterGame = true;
+    installation.stopGame();
+  }
 });
 

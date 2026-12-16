@@ -1,3 +1,4 @@
+import { LoadingStatus } from "./elements/LoadingSpinner.jsx";
 import { createPortal } from "react-dom";
 import { LogOut } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -21,16 +22,17 @@ function PublicHomeSections() {
   }
 
   return (
-    <div className="news-slot">
-      <div className="news-content" data-hidden={showInstallationProgress} inert={showInstallationProgress}>
+    <div className="relative grid min-w-0">
+      <div className="grid min-w-0 [&_>_section]:grid [&_>_section]:min-w-0 [transition:opacity_.24s_ease,_visibility_.24s]
+        data-[hidden=true]:opacity-0 data-[hidden=true]:invisible motion-reduce:transition-none" data-hidden={showInstallationProgress} inert={showInstallationProgress}>
         {showSections === null ? <NewsSkeleton label="Cargando el inicio…" /> : <News />}
       </div>
-      <InstallationProgress status={installation.status} active={showInstallationProgress} />
+      <InstallationProgress status={installation.status} active={showInstallationProgress} overlay />
     </div>
   );
 }
 
-import SupportView, { useSupport } from './SupportView.jsx';
+import SupportView, { useSupport } from './pages/support/SupportView.jsx';
 
 function WindowActions({ canLogout, loggingOut, reloadBlocked, onLogout }) {
   const { open: supportOpen } = useSupport();
@@ -78,21 +80,25 @@ function LauncherApp() {
   const [loggingOut, setLoggingOut] = useState(false);
   const [reloadBlocked, setReloadBlocked] = useState(false);
   const confirmLogout = useRef(null);
+  const [gameActive, setGameActive] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
 
   function requestLogout() {
-    if (user && !loggingOut) confirmLogout.current.showModal();
+    if (!user || loggingOut || confirmLogout.current.open) return;
+    setLogoutError("");
+    confirmLogout.current.showModal();
   }
 
   async function logout() {
-    confirmLogout.current.close();
     if (!user || loggingOut) return;
+    setLogoutError("");
     setLoggingOut(true);
     try {
-      await window.launcher.logout();
-    } catch (error) {
-      console.error("Error al cerrar la sesión remota:", error);
-    } finally {
+      await window.launcher.logout(gameActive);
       setUser(null);
+    } catch (error) {
+      setLogoutError(error.message?.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "") || "No se pudo cerrar sesión.");
+    } finally {
       setLoggingOut(false);
     }
   }
@@ -113,6 +119,26 @@ function LauncherApp() {
     return () => {
       active = false;
       unsubscribe?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!window.launcher?.getGameStatus) return;
+    let mounted = true;
+    let receivedUpdate = false;
+    function updateGameStatus(status) {
+      setGameActive(["checking", "preparing", "running"].includes(status.phase));
+    }
+    const unsubscribe = window.launcher.onGameStatus(status => {
+      receivedUpdate = true;
+      updateGameStatus(status);
+    });
+    window.launcher.getGameStatus().then(status => {
+      if (mounted && !receivedUpdate) updateGameStatus(status);
+    }).catch(() => {});
+    return () => {
+      mounted = false;
+      unsubscribe();
     };
   }, []);
 
@@ -146,7 +172,7 @@ function LauncherApp() {
       current?.username === username ? profile : current
     )} onLogout={requestLogout} />;
   } else if (user === undefined) {
-    screen = <main className="launcher-session-check" aria-busy="true"><p role="status">Comprobando sesión…</p></main>;
+    screen = <main className="launcher-session-check" aria-busy="true"><LoadingStatus>Comprobando sesión…</LoadingStatus></main>;
   } else {
     screen = (
       <main key={user ? "home" : "login"} className="launcher-screen-fade">
@@ -174,12 +200,18 @@ function LauncherApp() {
       <WindowActions canLogout={Boolean(user)} loggingOut={loggingOut} reloadBlocked={reloadBlocked} onLogout={requestLogout} />
       {screen}
       <dialog ref={confirmLogout} className="launcher-card card-content settings-confirm" aria-labelledby="logout-title"
-        aria-describedby="logout-description">
+        aria-describedby="logout-description" onCancel={event => { if (loggingOut) event.preventDefault(); }}>
         <h2 id="logout-title">¿Quieres cerrar sesión?</h2>
-        <p id="logout-description">Volverás a la pantalla de acceso de TDT.</p>
+        <p id="logout-description">{gameActive
+          ? "TDT cerrará Minecraft primero. Guarda lo que estés haciendo antes de continuar."
+          : "Volverás a la pantalla de acceso de TDT."}</p>
+        {loggingOut && <LoadingStatus>{gameActive ? "Cerrando Minecraft…" : "Cerrando sesión…"}</LoadingStatus>}
+        {logoutError && <p role="alert" className="settings-error">{logoutError}</p>}
         <div className="settings-actions">
-          <button className="quiet-button" type="button" onClick={() => confirmLogout.current.close()}>Cancelar</button>
-          <button className="quiet-button settings-remove" type="button" onClick={logout}>Cerrar sesión</button>
+          <button className="quiet-button" type="button" disabled={loggingOut} onClick={() => confirmLogout.current.close()}>Cancelar</button>
+          <button className="quiet-button settings-remove" type="button" disabled={loggingOut} onClick={logout}>
+            {gameActive ? "Cerrar Minecraft y salir de la sesión" : "Cerrar sesión"}
+          </button>
         </div>
       </dialog>
     </>

@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { totalmem } from 'node:os';
-import { graphicsModes } from '../src/graphics-modes.js';
-import { defaultLauncherPreferences, gameDisplayModes } from '../src/launcher-preferences.js';
+import { graphicsModes } from '../../src/shared/graphics-modes.js';
+import { defaultLauncherPreferences, gameDisplayModes } from '../../src/shared/launcher-preferences.js';
 
 const validGraphicsMode = value => typeof value === 'string' && Object.hasOwn(graphicsModes, value);
 const launcherActions = ['keep', 'minimize', 'close'];

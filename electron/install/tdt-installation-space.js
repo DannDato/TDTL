@@ -2,6 +2,7 @@ import { statfs } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { Readable } from 'node:stream';
 import yauzl from 'yauzl';
+import { visualMod } from '../game/tdt-game-modpack.js';
 import { maxExtractedBytes, maxEntries } from './tdt-package-files.js';
 
 export const diskHeadroom = 128 * 1024 ** 2;
@@ -24,7 +25,7 @@ export async function installationDisk(path) {
   }
 }
 
-export async function inspectZipSpace(fetchPackage, url, size, allocation, signal) {
+export async function inspectZipSpace(fetchPackage, url, size, allocation, signal, { includeMods = false } = {}) {
   const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
   const blocks = new Map();
   let etag = null;
@@ -76,17 +77,22 @@ export async function inspectZipSpace(fetchPackage, url, size, allocation, signa
   }();
 
   const zip = await yauzl.fromRandomAccessReaderPromise(reader, size, { autoClose: false, strictFileNames: true });
+  const mods = [];
   let expanded = 0;
   let onDisk = 0;
   try {
     if (zip.entryCount > maxEntries) throw new Error('El modpack tiene demasiados archivos.');
     for await (const entry of zip.eachEntry()) {
       requestSignal.throwIfAborted();
+      if (includeMods && !entry.fileName.endsWith('/')) {
+        const mod = visualMod({ name: entry.fileName, size: entry.uncompressedSize, crc32: entry.crc32 });
+        if (mod) mods.push(mod);
+      }
       expanded += entry.uncompressedSize;
       if (expanded > maxExtractedBytes) throw new Error('El modpack supera el tamaño máximo de instalación.');
       onDisk += allocation * Math.max(1, Math.ceil(entry.uncompressedSize / allocation));
     }
-    return { onDisk, etag };
+    return { onDisk, etag, mods };
   } finally {
     zip.close();
   }

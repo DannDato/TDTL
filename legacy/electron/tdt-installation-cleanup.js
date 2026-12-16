@@ -1,7 +1,6 @@
-import { getVisualId, readCommonMods } from './tdt-common-mods.js';
 import { lstat, readdir, realpath, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
-import { installationProfiles } from '../src/installation-profiles.js';
+import { installationProfiles } from '../../src/shared/installation-profiles.js';
 import { resolveForge } from './tdt-forge.js';
 
 const profiles = Object.keys(installationProfiles);
@@ -59,16 +58,11 @@ export async function removeLocalInstallations(root, profile, readJson) {
   }
 
   const keep = new Set();
-  for (const other of profiles.filter(selected => selected !== profile)) {
-    keep.add(`.partial-${other}.zip`);
-    keep.add(`.partial-${other}.zip.json`);
-  }
   const java = new Set();
   let legacyForge = false;
   for (const manifest of remaining) {
     if (manifestId.test(manifest.manifestId)) {
-      keep.add('modpack-' + getVisualId(manifest));
-      for (const mod of readCommonMods(manifest)) keep.add('common-mod-' + mod.id + '.jar');
+      keep.add('modpack-' + manifest.manifestId.toLowerCase());
       keep.add('game-' + manifest.manifestId.toLowerCase());
     }
     const forge = manifest.game && resolveForge(manifest.game);

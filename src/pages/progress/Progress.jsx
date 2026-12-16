@@ -1,5 +1,6 @@
+import { LoadingStatus } from "../../elements/LoadingSpinner.jsx";
 import { useEffect, useState } from "react";
-import { publicTdtImageUrl } from "../../tdt-website.js";
+import { publicTdtImageUrl } from "../../shared/tdt-website.js";
 
 function Medal({ source, color }) {
   const [failed, setFailed] = useState(false);
@@ -70,7 +71,7 @@ export default function Progress() {
 
   return (
     <section className="progress-page" aria-label="Progreso y emblemas" aria-busy={loading}>
-      {loading && <p role="status" className="session-status">Cargando tu progreso…</p>}
+      {loading && <LoadingStatus className="session-status">Cargando tu progreso…</LoadingStatus>}
       {failed && <div className="progress-heading">
         <p role="alert" className="progress-error">No se pudieron cargar todos los datos de progreso.</p>
         <button className="quiet-button" type="button" onClick={() => {

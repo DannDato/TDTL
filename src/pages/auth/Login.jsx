@@ -1,7 +1,8 @@
+import LoadingSpinner from "../../elements/LoadingSpinner.jsx";
 import { useEffect, useState } from 'react';
 import Button from '../../elements/Button.jsx';
 import Input from '../../elements/Input.jsx';
-import { tdtWebsite } from '../../tdt-website.js';
+import { tdtWebsite } from '../../shared/tdt-website.js';
 
 const assets = import.meta.env.BASE_URL + 'img/';
 const resendDelay = 60_000;
@@ -112,14 +113,14 @@ export default function Login({ onLogin }) {
                   value={password} required onChange={(event) => setPassword(event.target.value)} />
                 <a className="tdt-login-recovery" href={`${tdtWebsite}/password-recovery`} target="_blank" rel="noreferrer">¿Olvidaste tu contraseña?</a>
                 <Button className="py-4" type="submit" disabled={!available || busy}>
-                  {busy ? 'Conectando…' : 'Iniciar sesión'}
+                  {busy ? <><LoadingSpinner /> Conectando…</> : 'Iniciar sesión'}
                 </Button>
                 <div className="tdt-login-divider"><span>O continúa con</span></div>
                 <Button variant="outline" onClick={continueOnWeb} disabled={busy || typeof launcher?.webLogin !== 'function'}>
                   Continuar en TierraDeTodos
                 </Button>
                 {webPending && <div className="tdt-login-verify-actions">
-                  <span role="status">Completa el acceso en tu navegador.</span>
+                  <span role="status" className="loading-inline"><LoadingSpinner /> Completa el acceso en tu navegador.</span>
                   <button type="button" onClick={() => launcher.cancelWebLogin().catch((failure) => setError(getErrorMessage(failure)))}>Cancelar</button>
                 </div>}
               </>
@@ -129,7 +130,7 @@ export default function Login({ onLogin }) {
             {notice && <p role="status">{notice}</p>}
             {verify && (
               <Button className="mt-2 py-4" type="submit" disabled={!available || busy}>
-                {busy ? 'Conectando…' : 'Verificar acceso'}
+                {busy ? <><LoadingSpinner /> Conectando…</> : 'Verificar acceso'}
               </Button>
             )}
           </form>

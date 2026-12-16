@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, readdir, rename } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { installationProfiles } from '../src/installation-profiles.js';
+import { installationProfiles } from '../../src/shared/installation-profiles.js';
 
 const profiles = Object.keys(installationProfiles);
 const imageName = /^(calidad|equilibrado|rendimiento)-(\d{13})-[a-f0-9-]{36}\.png$/;

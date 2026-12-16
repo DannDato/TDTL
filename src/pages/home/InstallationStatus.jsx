@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { installationProfiles } from "../../installation-profiles.js";
+import InstallationDetails from "./InstallationDetails.jsx";
+import LoadingSpinner from "../../elements/LoadingSpinner.jsx";
+import { installationProfiles } from "../../shared/installation-profiles.js";
 import { isInstallationBusy } from "./useInstallation.js";
 import { formatDownloadSize } from "./InstallationProgress.jsx";
 
@@ -18,7 +20,7 @@ const statusLabels = {
   error: "Error de instalación",
 };
 
-export default function InstallationStatus({ status, select, refresh, installing, gameActive, loggingOut, profilePrompt, setProfilePrompt }) {
+export default function InstallationStatus({ status, select, refresh, installing, gameActive, game, loggingOut, profilePrompt, setProfilePrompt }) {
   const { phase, profile, artifact, installed, installedVersion, localVersion, incomplete,
     availableVersion, estimate, error, profiles = {} } = status;
   const busy = installing || isInstallationBusy(phase);
@@ -26,6 +28,9 @@ export default function InstallationStatus({ status, select, refresh, installing
   const installedCount = profileStatuses.filter(entry => entry.installed).length;
   const [updateCheck, setUpdateCheck] = useState("idle");
   const checkingUpdates = updateCheck === "checking";
+  const preparingGame = game.phase === "checking" || game.phase === "preparing";
+  const loading = busy || checkingUpdates || preparingGame;
+  const statusText = preparingGame ? game.message : checkingUpdates ? "Comprobando actualizaciones…" : statusLabels[phase];
   const updates = profileStatuses.filter(entry => entry.phase === "update").length;
   const checkIncomplete = phase === "error" || profileStatuses.some(entry => entry.phase === "offline" || entry.phase === "error");
   const updateMessage = checkIncomplete ? "No se pudieron comprobar todos los perfiles."
@@ -52,14 +57,23 @@ export default function InstallationStatus({ status, select, refresh, installing
 
   async function checkUpdates() {
     setUpdateCheck("checking");
-    await refresh(profile);
-    setUpdateCheck("done");
+    try {
+      await refresh(profile);
+    } finally {
+      setUpdateCheck("done");
+    }
   }
 
   return (
-    <section ref={card} id="installation-card" className="launcher-card card-content installation-status" aria-labelledby="installation-title">
-      <h2 id="installation-title">Instalaciones</h2>
-      <label className="installation-profile">
+    <section ref={card} id="installation-card" className="launcher-card card-content sticky top-3 z-1 flex min-h-[clamp(15rem,24vw,19rem)] flex-col items-stretch gap-2.5
+      group-data-[home=true]/body:static group-data-[home=false]/body:min-h-[var(--home-panel-height,clamp(15rem,24vw,19rem))]
+      max-[761px]:static! max-[761px]:min-h-[auto]! [&_p]:flex [&_p]:items-center [&_p]:gap-2 [&_button]:self-start
+      [&.is-pulsing]:animate-[installation-pulse_.7s_ease-out] motion-reduce:[&.is-pulsing]:animate-none" aria-labelledby="installation-title">
+      <div className="flex items-baseline justify-between flex-wrap [gap:2px_12px]">
+        <h2 id="installation-title">Instalacion</h2>
+        {profile && <InstallationDetails key={profile} profile={profile} />}
+      </div>
+      <label className="grid gap-1 text-[.82rem] text-(--muted)">
         Perfil de juego
         <select className="tdt-select" ref={profileSelect} value={profile} disabled={busy || gameActive}
           onChange={(event) => select(event.target.value)}>
@@ -69,12 +83,16 @@ export default function InstallationStatus({ status, select, refresh, installing
           ))}
         </select>
       </label>
-      <p role="status" data-status={phase} className="installation-state">
-        <span className="installation-dot" aria-hidden="true" />
-        {statusLabels[phase]} {artifact && busy ? `· ${artifact}` : ""}
+      <p role="status" data-status={phase} className="group/status font-semibold">
+        {loading ? <LoadingSpinner /> : <span className="w-2 h-2 [flex:0_0_8px] rounded-[50%] bg-[#a3a3a3] group-data-[status=downloading]/status:bg-[#6195dc]
+          group-data-[status=installing]/status:bg-[#6195dc] group-data-[status=error]/status:bg-[#f3a5a5]
+          group-data-[status=update]/status:bg-[#f2bb58] group-data-[status=repair]/status:bg-[#f2bb58]
+          group-data-[status=current]/status:bg-(--teal)" aria-hidden="true" />}
+        {statusText} {artifact && busy ? `· ${artifact}` : ""}
       </p>
       {profile && phase !== "checking" && (
-        <dl className="installation-versions">
+        <dl className="grid gap-[5px] m-0 text-[.8rem] [&_div]:flex [&_div]:flex-wrap [&_div]:justify-between
+          [&_div]:[gap:4px_8px] [&_dt]:text-(--muted) [&_dd]:m-0 [&_dd]:wrap-anywhere">
           <div>
             <dt>En este equipo</dt>
             <dd>{installed ? installedVersion ?? "Instalado" : incomplete ? localVersion ?? "Incompleta" : phase === "error" && !localVersion ? "—" : "Sin instalar"}</dd>
@@ -87,25 +105,27 @@ export default function InstallationStatus({ status, select, refresh, installing
       )}
       {!busy && estimate && (
         <>
-          <div className="installation-disk">
-            <dl className="installation-download-size">
+          <div className="grid gap-[5px] pt-2 [border-top:1px_solid_var(--line)] [&_dl]:m-0 [&_dd]:m-0 [&_dd]:tabular-nums">
+            <dl className="[&_div]:flex [&_div]:flex-wrap [&_div]:items-baseline [&_div]:justify-between [&_div]:[gap:3px_10px]
+              [&_div]:text-[.8rem] [&_dd]:text-[1rem] [&_dd]:font-bold">
               <div>
                 <dt>Descarga estimada</dt>
                 <dd>{estimate.bytes === null ? "—" : estimate.bytes === 0 ? "Sin descarga" : formatDownloadSize(estimate.bytes)}</dd>
               </div>
             </dl>
-            <dl className="installation-disk-details" aria-label="Espacio en disco">
+            <dl className="flex flex-wrap [gap:2px_12px] text-(--muted) text-[.72rem] [&_div]:flex [&_div]:gap-1" aria-label="Espacio en disco">
               <div><dt>Necesario</dt><dd>{estimate.required === null ? "—" : formatDownloadSize(estimate.required)}</dd></div>
               <div><dt>Libre</dt><dd>{estimate.free === null ? "—" : formatDownloadSize(estimate.free)}</dd></div>
             </dl>
           </div>
           {diskBlocked && (
             <>
-              <p className="installation-error">
+              <p className="wrap-anywhere text-[#f3a5a5]!">
                 {estimate.unavailable ? "No se pudo calcular el espacio necesario."
                   : `Libera al menos ${formatDownloadSize(estimate.required - estimate.free)} en el disco de instalación.`}
               </p>
-              <button className="quiet-button installation-check-updates" type="button"
+              <button className="quiet-button inline-flex items-center gap-[.4rem] text-[.8rem]! font-[650] disabled:opacity-55
+                disabled:cursor-not-allowed" type="button"
                 disabled={checkingUpdates || gameActive || loggingOut} onClick={() => refresh(profile)}>
                 Volver a comprobar espacio
               </button>
@@ -114,25 +134,27 @@ export default function InstallationStatus({ status, select, refresh, installing
         </>
       )}
       {(phase === "error" || phase === "offline") && error && !diskBlocked && (
-        <p className="installation-error">{error}</p>
+        <p className="wrap-anywhere text-[#f3a5a5]!">{error}</p>
       )}
       {phase === "offline" && installedCount === 0 && (
-        <button type="button" className="quiet-button installation-check-updates" disabled={gameActive || loggingOut}
+        <button type="button" className="quiet-button inline-flex items-center gap-[.4rem] text-[.8rem]! font-[650] disabled:opacity-55
+          disabled:cursor-not-allowed" disabled={gameActive || loggingOut}
           onClick={() => refresh(profile)}>
           Reintentar
         </button>
       )}
       {(phase === "select" || installedCount > 0) && (
-        <footer className="installation-footer">
+        <footer className="grid justify-items-start gap-1.5 mt-auto [&_p]:text-[.72rem]!">
           {phase === "select" && (
             <p>{installedCount ? `${installedCount} de 3 perfiles instalados en este equipo.` : "Aún no hay perfiles instalados en este equipo."}</p>
           )}
           {installedCount > 0 && (
             <>
               {updateCheck === "done" && !busy && <p role="status">{updateMessage}</p>}
-              <button className="quiet-button installation-check-updates" type="button"
+              <button className="quiet-button inline-flex items-center gap-[.4rem] text-[.8rem]! font-[650] disabled:opacity-55
+                disabled:cursor-not-allowed" type="button"
                 disabled={checkingUpdates || busy || gameActive || loggingOut} onClick={checkUpdates}>
-                <span aria-hidden="true">↻</span> {checkingUpdates ? "Comprobando…" : "Comprobar actualizaciones"}
+                {checkingUpdates ? <LoadingSpinner /> : <span aria-hidden="true">↻</span>} {checkingUpdates ? "Comprobando…" : "Comprobar actualizaciones"}
               </button>
             </>
           )}

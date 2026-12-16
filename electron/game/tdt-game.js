@@ -6,14 +6,14 @@ import { once } from 'node:events';
 import { totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
 import { launch } from '@xmcl/core';
-import { cachedCommonMod } from './tdt-common-mods.js';
+import { cachedCommonMod } from '../install/tdt-common-mods.js';
 import { prepareModpack, setMinecraftLaunchOptions } from './tdt-game-modpack.js';
-import { prepareMinecraftResources } from './tdt-minecraft-resources.js';
+import { prepareMinecraftResources } from '../downloads/tdt-minecraft-resources.js';
 import { registerMinecraftServer } from './tdt-minecraft-server.js';
 import { canJoinFromFancyMenu, configureFancyMenu, getFancyMenuMods, isFancyMenuMod } from './tdt-fancy-menu.js';
 import { attachGameStop } from './tdt-game-process.js';
-import { defaultLauncherPreferences, gameDisplayModes } from '../src/launcher-preferences.js';
-import { maxGameMemoryGiB } from './tdt-launcher-preferences.js';
+import { defaultLauncherPreferences, gameDisplayModes } from '../../src/shared/launcher-preferences.js';
+import { maxGameMemoryGiB } from '../launcher/tdt-launcher-preferences.js';
 
 const memoryTargets = { calidad: 6144, equilibrado: 4096, rendimiento: 3072 };
 
@@ -45,13 +45,13 @@ export function gameMemoryMiB(profile, manualGiB, total = totalmem()) {
   return Math.min(memoryTargets[profile], Math.max(1536, Math.floor(total / 1024 ** 2 / 2)));
 }
 
-export async function startMinecraft({ root, ready, username, fetchPackage, onProgress, serverAddress, backgroundUrl, preferences, signal }) {
+export async function startMinecraft({ root, ready, username, fetchPackage, onProgress, serverAddress, backgroundUrl, preferences, lockFancyMenu, signal }) {
   const { forge, java, profile, resourcePath } = ready;
   signal.throwIfAborted();
   onProgress('Comprobando los mods…');
   const { gamePath, baseMods } = await prepareGameModpack({ root, ready, fetchPackage, signal });
   signal.throwIfAborted();
-  if (baseMods.length) await configureFancyMenu(gamePath, serverAddress, backgroundUrl, fetchPackage);
+  if (baseMods.length) await configureFancyMenu(gamePath, serverAddress, backgroundUrl, fetchPackage, { modpackMode: lockFancyMenu });
   const { fullscreen, width, height } = gameDisplayModes[preferences?.displayMode] ?? gameDisplayModes[defaultLauncherPreferences.displayMode];
   const resolution = { fullscreen, width, height };
   await setMinecraftLaunchOptions(gamePath, resolution);

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { isInstallationProfile } from './src/installation-profiles.js';
+import { isInstallationProfile } from '../../src/shared/installation-profiles.js';
 import { downloadFile, extractPackage, hasPackageFiles } from './tdt-package-files.js';
 import { ensureJava, findInstalledJava, installForge, readForgeChecksum, resolveForge } from './tdt-forge.js';
 import { startMinecraft } from './tdt-game.js';

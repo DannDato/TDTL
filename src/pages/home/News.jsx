@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { NewsSkeleton } from "./HomeSkeleton.jsx";
-import { tdtApiOrigin, tdtWebsite } from "../../tdt-website.js";
+import { tdtApiOrigin, tdtWebsite } from "../../shared/tdt-website.js";
 
 const fallbackImage = import.meta.env.BASE_URL + "img/banner2.webp";
 const dateFormat = new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeZone: "UTC" });
@@ -29,15 +29,17 @@ function NewsCard({ item }) {
   const [failedSource, setFailedSource] = useState("");
 
   return (
-    <a className="launcher-card event-card featured-news" href={tdtWebsite+`/news`} target="_blank" rel="noreferrer">
+    <a className="launcher-card [&_.card-content]:wrap-anywhere [&_img]:w-full [&_img]:h-[clamp(110px,_16vw,_220px)]
+      [&_img]:object-cover [&_img]:object-center block [transition:border-color_150ms_ease]
+      hover:border-[var(--gold)] focus-visible:border-[var(--gold)]" href={tdtWebsite+`/news`} target="_blank" rel="noreferrer">
       <img
         src={failedSource === imageSource ? fallbackImage : imageSource}
         alt=""
         onError={() => setFailedSource(imageSource)}
       />
       <div className="card-content">
-        <div className="news-meta">
-          <p className="card-label event-label">{item.type || "Noticia"}</p>
+        <div className="flex flex-wrap items-baseline justify-between [gap:0_8px] [&_time]:text-(--muted) [&_time]:text-[.72rem]">
+          <p className="mb-1 text-(--gold)! text-[.7rem]! font-bold uppercase">{item.type || "Noticia"}</p>
           {item.timestamp !== 0 && (
             <time dateTime={new Date(item.timestamp).toISOString()}>
               {dateFormat.format(item.timestamp)}

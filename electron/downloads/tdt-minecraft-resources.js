@@ -2,7 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { MinecraftFolder, Version } from '@xmcl/core';
-import { downloadFile, getSafeParts } from './tdt-package-files.js';
+import { downloadFile } from './tdt-file-download.js';
+import { getSafeParts } from '../install/tdt-package-files.js';
 
 const trustedHosts = new Set([
   'piston-meta.mojang.com', 'piston-data.mojang.com', 'launchermeta.mojang.com', 'launcher.mojang.com',

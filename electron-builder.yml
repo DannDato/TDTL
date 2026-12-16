@@ -6,10 +6,10 @@ directories:
 files:
   - dist/**/*
   - electron/**/*
-  - src/tdt-config.js
-  - src/graphics-modes.js
-  - src/installation-profiles.js
-  - src/launcher-preferences.js
+  - src/shared/tdt-config.js
+  - src/shared/graphics-modes.js
+  - src/shared/installation-profiles.js
+  - src/shared/launcher-preferences.js
   - '!**/.env*'
 win:
   target: nsis

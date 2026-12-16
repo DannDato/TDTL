@@ -3,13 +3,13 @@
   "version": "1.0.0",
   "description": "Launcher especial para TDT",
   "type": "module",
-  "main": "electron/main.js",
+  "main": "electron/launcher/main.js",
   "scripts": {
     "dev": "vite --port 5175 --strictPort",
     "build": "vite build",
-    "start:built": "node electron/start-electron.cjs . --built",
-    "start": "vite build && node electron/start-electron.cjs . --built",
-    "start:dev": "node electron/start-electron.cjs ."
+    "start:built": "node electron/startup/start-electron.cjs . --built",
+    "start": "vite build && node electron/startup/start-electron.cjs . --built",
+    "start:dev": "node electron/startup/start-electron.cjs ."
   },
   "keywords": [],
   "author": "",

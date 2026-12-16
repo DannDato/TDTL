@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { copyFile, lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileCrc32, getSafeParts } from './tdt-package-files.js';
+import { fileCrc32, getSafeParts } from '../install/tdt-package-files.js';
 
 const includedDirectories = new Set(['mods', 'config', 'defaultconfigs', 'resourcepacks', 'shaderpacks', 'kubejs', 'scripts']);
 
@@ -38,16 +38,28 @@ async function publishFile(target, write) {
 export async function setMinecraftLaunchOptions(gamePath, { fullscreen, width, height }) {
   const target = join(gamePath, 'options.txt');
   const stat = await inspect(target);
+
   if (stat && !stat.isFile()) throw new Error('El archivo de opciones de Minecraft no es válido.');
+
   const current = stat ? await readFile(target, 'utf8') : '';
   const newline = current.includes('\r\n') ? '\r\n' : '\n';
-  const settings = { skipMultiplayerWarning: true, fullscreen, overrideWidth: width, overrideHeight: height };
+  
+  const settings = { 
+    skipMultiplayerWarning: true, 
+    overrideWidth: width, 
+    overrideHeight: height 
+  };
+  const defaults = { 
+    guiScale: 2, 
+    soundCategory_music: 0.0 
+  };
+
   let updated = current;
-  for (const [name, value] of Object.entries(settings)) {
+  for (const [name, value] of Object.entries({ ...settings, ...defaults })) {
     const setting = `${name}:${value}`;
     const key = new RegExp(`^${name}:[^\\r\\n]*`, 'gm');
     updated = key.test(updated)
-      ? updated.replace(key, setting)
+      ? (Object.hasOwn(defaults, name) ? updated : updated.replace(key, setting))
       : updated + (updated && !updated.endsWith('\n') ? newline : '') + setting + newline;
   }
   if (updated !== current) {
@@ -59,6 +71,13 @@ function modpackPath(parts) {
   if (includedDirectories.has(parts[0])) return parts;
   if (parts.length <= 2 && /\.jar$/i.test(parts.at(-1))) return ['mods', parts.at(-1)];
   return parts.slice(1);
+}
+
+export function visualMod(entry) {
+  const original = getSafeParts(entry.name);
+  const relative = modpackPath(original);
+  if (relative.length < 2 || relative[0] !== 'mods' || !/\.jar$/i.test(relative.at(-1))) return null;
+  return { fileName: relative.slice(1).join('/'), sizeBytes: entry.size, crc32: entry.crc32 };
 }
 
 export async function prepareModpack({ packagePath, gamePath, manifestId, visualId = manifestId, sharedMods = [], baseMods = [], replacesMod, verifyMods = false, signal }) {

@@ -1,10 +1,11 @@
+import LoadingSpinner from "../../elements/LoadingSpinner.jsx";
 import { useState } from "react";
 import { LogOut, MessageSquarePlus, RotateCw, UserRound } from "lucide-react";
 import cancelledStamp from "../../img/cancelled.png";
 import LauncherFooter from "../home/LauncherFooter.jsx";
 import Gallery from "../gallery/Gallery.jsx";
-import { useSupport } from "../../SupportView.jsx";
-import { tdtWebsite } from "../../tdt-website.js";
+import { useSupport } from "../support/SupportView.jsx";
+import { tdtWebsite } from "../../shared/tdt-website.js";
 
 function getMessage(user) {
   switch (user.status) {
@@ -78,7 +79,7 @@ export default function AccountStatus({ user, loggingOut, onRefresh, onLogout })
           )}
           <div className="account-status-actions">
             <button className="account-status-action account-status-action-primary" type="button" onClick={refresh} disabled={refreshing || loggingOut}>
-              <RotateCw size={15} aria-hidden="true" />
+              {refreshing ? <LoadingSpinner /> : <RotateCw size={15} aria-hidden="true" />}
               {refreshing ? "Consultando…" : "Comprobar estado"}
             </button>
             {banned ? (

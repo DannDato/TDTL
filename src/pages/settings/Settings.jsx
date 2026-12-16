@@ -1,11 +1,13 @@
+import { LoadingStatus } from "../../elements/LoadingSpinner.jsx";
 import { useEffect, useRef, useState } from "react";
 import { useOutletContext } from "react-router";
-import { installationProfiles } from "../../installation-profiles.js";
+import { installationProfiles } from "../../shared/installation-profiles.js";
 import { isInstallationBusy } from "../home/useInstallation.js";
+import InstallationDetails from "../home/InstallationDetails.jsx";
 import LauncherPreferences from "./LauncherPreferences.jsx";
 
 export default function Settings() {
-  const { installation, gameActive, loggingOut, logout } = useOutletContext();
+  const { installation, gameActive, loggingOut } = useOutletContext();
   const busy = installation.installing || isInstallationBusy(installation.status.phase);
   const [local, setLocal] = useState(null);
   const [pending, setPending] = useState(undefined);
@@ -14,7 +16,6 @@ export default function Settings() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const confirm = useRef(null);
-
   useEffect(() => {
     if (busy) return;
     let active = true;
@@ -84,7 +85,7 @@ export default function Settings() {
         {gameActive && <p>Cierra Minecraft para gestionar las instalaciones.</p>}
         {removing ? <p role="status">Eliminando archivos…</p> : message && <p role="status">{message}</p>}
         {error && <p role="alert" className="settings-error">{error}</p>}
-        {!local && !error && <p role="status">Consultando instalaciones…</p>}
+        {!local && !error && <LoadingStatus>Consultando instalaciones…</LoadingStatus>}
         {local?.versions.length === 0 && <p>No hay instalaciones locales.</p>}
         {local?.versions.length > 0 && (
           <ul className="settings-installation-list">
@@ -92,7 +93,10 @@ export default function Settings() {
               <li key={profile}>
                 <div className="settings-installation-name">
                   <strong>{installationProfiles[profile]}</strong>
-                  {version && <p>Versión {version}</p>}
+                  <div className="settings-installation-meta">
+                    {version && <p>Versión {version}</p>}
+                    <InstallationDetails profile={profile} />
+                  </div>
                 </div>
                 <div className="settings-installation-actions">
                   <button className="quiet-button settings-repair" type="button" disabled={disabled}
@@ -124,13 +128,7 @@ export default function Settings() {
           </div>
         </dialog>
       </section>
-      <LauncherPreferences gameActive={gameActive} />
-      <section className="settings-section settings-session" aria-labelledby="settings-session-title">
-        <h2 id="settings-session-title">Sesión</h2>
-        <button className="quiet-button settings-logout" type="button" disabled={loggingOut} onClick={logout}>
-          {loggingOut ? "Cerrando sesión…" : "Cerrar sesión"}
-        </button>
-      </section>
+      <LauncherPreferences gameActive={gameActive} lifecycleDisabled={disabled || loggingOut} />
     </div>
   );
 }
