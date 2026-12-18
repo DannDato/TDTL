@@ -1,5 +1,4 @@
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { once } from 'node:events';
@@ -10,33 +9,30 @@ import { cachedCommonMod } from '../install/tdt-common-mods.js';
 import { prepareModpack, setMinecraftLaunchOptions } from './tdt-game-modpack.js';
 import { prepareMinecraftResources } from '../downloads/tdt-minecraft-resources.js';
 import { registerMinecraftServer } from './tdt-minecraft-server.js';
-import { canJoinFromFancyMenu, configureFancyMenu, getFancyMenuMods, isFancyMenuMod } from './tdt-fancy-menu.js';
-import { attachGameStop } from './tdt-game-process.js';
+import { canJoinFromFancyMenu, configureFancyMenu, stageFancyMenu, isFancyMenuMod } from './tdt-fancy-menu.js';
+import { attachGameStop, maximizeGameWindow } from './tdt-game-process.js';
 import { defaultLauncherPreferences, gameDisplayModes } from '../../src/shared/launcher-preferences.js';
 import { maxGameMemoryGiB } from '../launcher/tdt-launcher-preferences.js';
 
 const memoryTargets = { calidad: 6144, equilibrado: 4096, rendimiento: 3072 };
 
-function gameProfile(username) {
-  const name = String(username ?? '').replace(/[^a-z0-9_]/gi, '').slice(0, 16) || 'TDTPlayer';
-  const id = createHash('md5').update(`OfflinePlayer:${name}`).digest();
-  id[6] = (id[6] & 0x0f) | 0x30;
-  id[8] = (id[8] & 0x3f) | 0x80;
-  return { name, id: id.toString('hex') };
-}
-
 export async function prepareGameModpack({ root, ready, fetchPackage, verifyMods = false, signal }) {
-  const { forge, profile, manifestId, visualId, commonMods = [], resourcePath, packagePath } = ready;
+  const { profile, manifestId, visualId, commonMods = [], packagePath, menuPath } = ready;
   const gamePath = join(root, 'instances', profile);
-  const baseMods = await getFancyMenuMods({ forge, resourcePath, fetchPackage });
   const sharedMods = commonMods.map(mod => ({
     id: mod.id, name: 'mods/' + mod.fileName, size: mod.sizeBytes, path: cachedCommonMod(dirname(packagePath), mod),
   }));
+  if (!menuPath) {
+    for (let index = sharedMods.length - 1; index >= 0; index--) {
+      if (await isFancyMenuMod(sharedMods[index].path)) sharedMods.splice(index, 1);
+    }
+  }
   const restored = await prepareModpack({
-    packagePath, gamePath, manifestId, visualId, sharedMods, baseMods, verifyMods, signal,
-    replacesMod: baseMods.length ? isFancyMenuMod : undefined,
+    packagePath, gamePath, manifestId, visualId, sharedMods, verifyMods, signal,
+    replacesMod: isFancyMenuMod,
   });
-  return { gamePath, baseMods, restored };
+  await stageFancyMenu(gamePath, ready.menuPath);
+  return { gamePath, restored };
 }
 
 export function gameMemoryMiB(profile, manualGiB, total = totalmem()) {
@@ -45,19 +41,19 @@ export function gameMemoryMiB(profile, manualGiB, total = totalmem()) {
   return Math.min(memoryTargets[profile], Math.max(1536, Math.floor(total / 1024 ** 2 / 2)));
 }
 
-export async function startMinecraft({ root, ready, username, fetchPackage, onProgress, serverAddress, backgroundUrl, preferences, lockFancyMenu, signal }) {
+export async function startMinecraft({ root, ready, getGameIdentity, fetchPackage, onProgress, serverAddress, backgroundUrl, preferences, lockFancyMenu, signal }) {
   const { forge, java, profile, resourcePath } = ready;
   signal.throwIfAborted();
   onProgress('Comprobando los mods…');
-  const { gamePath, baseMods } = await prepareGameModpack({ root, ready, fetchPackage, signal });
+  const { gamePath } = await prepareGameModpack({ root, ready, fetchPackage, signal });
   signal.throwIfAborted();
-  if (baseMods.length) await configureFancyMenu(gamePath, serverAddress, backgroundUrl, fetchPackage, { modpackMode: lockFancyMenu });
-  const { fullscreen, width, height } = gameDisplayModes[preferences?.displayMode] ?? gameDisplayModes[defaultLauncherPreferences.displayMode];
+  if (ready.menuPath) await configureFancyMenu(gamePath, serverAddress, backgroundUrl, fetchPackage, { modpackMode: lockFancyMenu });
+  const { fullscreen, width, height, maximize } = gameDisplayModes[preferences?.displayMode] ?? gameDisplayModes[defaultLauncherPreferences.displayMode];
   const resolution = { fullscreen, width, height };
-  await setMinecraftLaunchOptions(gamePath, resolution);
+  await setMinecraftLaunchOptions(gamePath, resolution, preferences);
   try {
     await registerMinecraftServer(gamePath, serverAddress, {
-      removeManaged: baseMods.length > 0 && canJoinFromFancyMenu(serverAddress),
+      removeManaged: Boolean(ready.menuPath) && canJoinFromFancyMenu(serverAddress),
     });
   } catch (error) {
     console.warn('No se pudo actualizar la lista de servidores de Minecraft:', error.message);
@@ -69,6 +65,12 @@ export async function startMinecraft({ root, ready, username, fetchPackage, onPr
   });
 
   signal.throwIfAborted();
+  onProgress('Comprobando identidad de juego…');
+  const identity = await getGameIdentity(signal);
+  if (!/^[a-z0-9_]{1,16}$/i.test(identity?.name ?? '') || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(identity?.uuid ?? '')) {
+    throw new Error('TierraDeTodos devolvió una identidad de juego inválida.');
+  }
+  signal.throwIfAborted();
   onProgress('Abriendo Minecraft…');
   const env = { ...process.env, JAVA_HOME: dirname(dirname(java)) };
   for (const key of ['JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS', 'CLASSPATH']) delete env[key];
@@ -78,7 +80,7 @@ export async function startMinecraft({ root, ready, username, fetchPackage, onPr
   let spawned;
   const child = await launch({
     version, resourcePath, gamePath, javaPath: java,
-    gameProfile: gameProfile(username), accessToken: '0', userType: 'legacy',
+    gameProfile: { name: identity.name, id: identity.uuid.replaceAll('-', '') }, accessToken: '0', userType: 'legacy',
     features: { offlineIdentity: { clientid: '0', auth_xuid: '0' } },
     maxMemory, minMemory: 512, launcherName: 'TDT', resolution,
     extraExecOption: { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] },
@@ -101,5 +103,6 @@ export async function startMinecraft({ root, ready, username, fetchPackage, onPr
     resolve({ code, signal });
   }));
   await spawned;
+  if (maximize) maximizeGameWindow(child, signal);
   return { closed, logPath };
 }

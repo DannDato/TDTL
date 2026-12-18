@@ -2,7 +2,8 @@ import { LoadingStatus } from "../../elements/LoadingSpinner.jsx";
 import { useEffect, useRef, useState } from "react";
 import { graphicsModes, graphicsRecommendation, graphicsVendorNames } from "../../shared/graphics-modes.js";
 import Switch from "../../elements/Switch.jsx";
-import { defaultLauncherPreferences, gameDisplayModes } from "../../shared/launcher-preferences.js";
+import GamePreferencesFields from "./GamePreferencesFields.jsx";
+import { defaultLauncherPreferences } from "../../shared/launcher-preferences.js";
 
 const windowActions = [
   ["minimize", "Minimizar al abrir Minecraft"],
@@ -119,25 +120,17 @@ export default function LauncherPreferences({ gameActive, lifecycleDisabled }) {
           )}
           <div className="settings-launcher-actions">
             <button className="quiet-button" type="button" disabled={disabled || lifecycleDisabled || Boolean(lifecycleAction)}
-              onClick={() => changeLauncher("restartLauncher")}>Reiniciar TDT</button>
+              onClick={() => changeLauncher("restartLauncher")}>Reiniciar</button>
             {!gameActive && (
               <button className="quiet-button" type="button" disabled={disabled || lifecycleDisabled || Boolean(lifecycleAction)}
-                onClick={() => changeLauncher("closeLauncher")}>Cerrar TDT</button>
+                onClick={() => changeLauncher("closeLauncher")}>Cerrar</button>
             )}
           </div>
           {lifecycleError && <p role="alert" className="settings-error">{lifecycleError}</p>}
         </section>
         <section className="settings-section" aria-labelledby="game-preferences-title">
           <h2 id="game-preferences-title">Minecraft</h2>
-          <label className="settings-control-row settings-display">
-            <span>Modo de pantalla al iniciar</span>
-            <select className="tdt-select" value={preferences.displayMode} disabled={disabled}
-              onChange={event => save({ displayMode: event.target.value })}>
-              {Object.entries(gameDisplayModes).map(([value, { label }]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
-          </label>
+          <GamePreferencesFields preferences={preferences} onChange={save} disabled={disabled} deferVolume />
           <label className="settings-control-row settings-display">
             <span>Memoria RAM para Minecraft</span>
             <select className="tdt-select" value={preferences.memoryGiB ?? ""} disabled={disabled}

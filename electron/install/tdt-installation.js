@@ -1,6 +1,6 @@
 import { compareInstallationMods } from './tdt-mod-changes.js';
 import { getVisualId, missingCommonMods, readCommonMods } from './tdt-common-mods.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -10,12 +10,13 @@ import { extractPackage, hasPackageFiles } from './tdt-package-files.js';
 import { findInstalledJava, findVerifiedJava, installForge, installJava, prepareJava, readForgeChecksum, resolveForge } from './tdt-forge.js';
 import { prepareGameModpack, startMinecraft } from '../game/tdt-game.js';
 import { visualMod } from '../game/tdt-game-modpack.js';
-import { describeFancyMenuMods, parseBackgroundUrl } from '../game/tdt-fancy-menu.js';
+import { parseBackgroundUrl } from '../game/tdt-fancy-menu.js';
 import { getLocalInstallations, removeLocalInstallations } from './tdt-installation-cleanup.js';
 import { diskHeadroom, forgeDiskReserve, inspectZipSpace, installationDisk, javaDiskReserve } from './tdt-installation-space.js';
 
-const artifactNames = { game: 'Juego', modpack: 'Modpack', commonMod: 'Mod común' };
+const artifactNames = { game: 'Juego', modpack: 'Modpack', menu: 'Configuración de FancyMenu', commonMod: 'Mod común' };
 const kinds = ['game', 'modpack'];
+const menuCacheName = menu => 'menu-' + createHash('sha256').update(menu.objectKey).digest('hex');
 const profiles = Object.keys(installationProfiles);
 const manifestIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -132,7 +133,12 @@ function validateManifest(remote, profile) {
       throw new Error(`El manifiesto contiene un paquete inválido (${artifactNames[kind]}).`);
     }
   }
+  const menu = remote.fancyMenu?.enabled === true ? remote.fancyMenu.config : null;
+  if (remote.fancyMenu?.enabled === true && (!menu || typeof menu.objectKey !== 'string' || !Number.isSafeInteger(menu.sizeBytes) || menu.sizeBytes < 22 || menu.sizeBytes > 64 * 1024 ** 2)) {
+    throw new Error('El manifiesto contiene una configuración de FancyMenu inválida.');
+  }
   return {
+    ...(menu ? { menu: { objectKey: menu.objectKey, sizeBytes: menu.sizeBytes } } : {}),
     profile,
     manifestId: remote.manifestId.toLowerCase(),
     version: remote.version,
@@ -213,13 +219,14 @@ export function createInstallation({ root, beforeRemove, apiOrigin, getManifest,
     return {
       resourcePath: join(packages, `${forge.id}-java${forge.javaMajor}`, 'files'),
       packagePath: join(packages, `modpack-${getVisualId(manifest)}`),
+      ...(manifest.menu ? { menuPath: join(packages, menuCacheName(manifest.menu)) } : {}),
     };
   }
 
   async function missingPackages(manifest, forge, signal, verifyChecksum = false) {
-    const { resourcePath, packagePath } = gamePaths(manifest, forge);
-    const destinations = { game: dirname(resourcePath), modpack: packagePath };
-    const missing = await Promise.all(kinds.map(async kind => {
+    const { resourcePath, packagePath, menuPath } = gamePaths(manifest, forge);
+    const destinations = { game: dirname(resourcePath), modpack: packagePath, menu: menuPath };
+    const missing = await Promise.all([...kinds, ...(menuPath ? ['menu'] : [])].map(async kind => {
       const destination = destinations[kind];
       const cached = await packageExists(destination, signal, { allowEmpty: kind === 'modpack', verifyChecksum });
       return cached ? null : { kind, destination, sizeBytes: manifest[kind].sizeBytes };
@@ -240,14 +247,15 @@ export function createInstallation({ root, beforeRemove, apiOrigin, getManifest,
     }
     if (!forge) return null;
     const paths = gamePaths(local, forge);
-    const [game, mods, java, missingMods] = await Promise.all([
+    const [game, mods, java, missingMods, menu] = await Promise.all([
       packageExists(dirname(paths.resourcePath), signal, { verifyChecksum }),
       packageExists(paths.packagePath, signal, { allowEmpty: true, verifyChecksum }),
       verifyChecksum ? findVerifiedJava(root, forge.javaMajor, signal) : findInstalledJava(root, forge.javaMajor),
       missingCommonMods(packages, local, signal),
+      paths.menuPath ? packageExists(paths.menuPath, signal, { verifyChecksum }) : true,
     ]);
     signal.throwIfAborted();
-    if (!game || !mods || !java || missingMods.length) return null;
+    if (!game || !mods || !java || !menu || missingMods.length) return null;
     return {
       ...paths, forge, java, profile, manifestId: local.manifestId.toLowerCase(), version: local.version,
       visualId: getVisualId(local), commonMods: readCommonMods(local),
@@ -286,6 +294,7 @@ export function createInstallation({ root, beforeRemove, apiOrigin, getManifest,
     const forge = resolveForge(remote.game);
     if (!forge) throw new Error('El manifiesto debe indicar un instalador de Forge compatible.');
     const urls = Object.fromEntries(kinds.map(kind => [kind, downloadUrl(remote[kind], apiOrigin, kind)]));
+    if (manifest.menu) urls.menu = downloadUrl(remote.fancyMenu.config, apiOrigin, 'menu');
     const commonUrls = new Map((remote.commonMods ?? []).map(mod => [
       mod.id.toLowerCase(), downloadUrl(mod, apiOrigin, 'commonMod'),
     ]));
@@ -320,6 +329,7 @@ export function createInstallation({ root, beforeRemove, apiOrigin, getManifest,
     const bytes = packageBytes(missing) + (javaPlan.sizeBytes ?? 0) - reusableBytes;
     // Keep room for both the package cache and the copy used by Minecraft.
     const required = bytes + (modpack?.onDisk ?? 0) * 2 + packageBytes(manifest.commonMods ?? []) +
+      (manifest.menu ? 512 * 1024 ** 2 : 0) +
       (javaPlan.sizeBytes ? javaDiskReserve : 0) +
       (missing.some(entry => entry.kind === 'game') ? forgeDiskReserve : 0) +
       (missing.length || javaPlan.sizeBytes ? diskHeadroom : 0);
@@ -527,6 +537,30 @@ export function createInstallation({ root, beforeRemove, apiOrigin, getManifest,
         }
         continue;
       }
+      if (kind === 'menu') {
+        const staging = await mkdtemp(join(packages, '.download-'));
+        const archive = join(staging, 'menu.zip');
+        try {
+          await requireDisk(sizeBytes, sizeBytes + 512 * 1024 ** 2 + diskHeadroom);
+          beginDownload(artifactNames.menu);
+          await transfer((transferSignal, progress) => downloadFile(fetchPackage, urls.menu, archive, { sizeBytes }, transferSignal, progress));
+          publish({ phase: 'installing', received: completed + sizeBytes });
+          const files = join(staging, 'files');
+          const inventory = await extractPackage(archive, files, signal, { verifyCrc: true, maxBytes: 256 * 1024 ** 2 });
+          if (!inventory.every(file => file.name.startsWith('config/fancymenu/')) ||
+              !['tdtl-main.txt', 'tdt-return-to-menu.txt'].every(name => inventory.some(file => file.name === 'config/fancymenu/customization/' + name))) {
+            throw new Error('El ZIP de FancyMenu no contiene la configuración requerida.');
+          }
+          await writeJson(join(staging, 'files.json'), inventory);
+          await rm(archive, { force: true });
+          await rm(destination, { recursive: true, force: true });
+          await rename(staging, destination);
+          completed += sizeBytes;
+        } finally {
+          await rm(staging, { recursive: true, force: true });
+        }
+        continue;
+      }
       const artifact = remote[kind];
       const forgeInstall = kind === 'game' ? forge : null;
       const url = urls[kind];
@@ -669,7 +703,7 @@ export function createInstallation({ root, beforeRemove, apiOrigin, getManifest,
       modpackBytes: manifest.modpack?.sizeBytes ?? null,
       commonMods: readCommonMods(manifest).map(({ id, fileName, sizeBytes }) => ({ fileName, sizeBytes, revision: id })),
       visualMods,
-      launcherMods: describeFancyMenuMods(manifest.game?.version),
+      launcherMods: [],
     };
   }
 
@@ -753,7 +787,7 @@ export function createInstallation({ root, beforeRemove, apiOrigin, getManifest,
       while (gameActive() && !timeout.aborted) await delay(100);
       if (gameActive()) throw new Error('Minecraft sigue abierto. Ciérralo y vuelve a intentar cerrar sesión.');
     },
-    async play(username, profile, preferences) {
+    async play(profile, preferences, getGameIdentity) {
       if (gameActive()) throw new Error('Minecraft ya se está abriendo o está abierto.');
       if (job || status.phase !== 'current') throw new Error('Espera a que termine la instalación.');
       if (!ready || ready.profile !== profile) throw new Error('Selecciona un perfil de Forge que esté instalado.');
@@ -785,7 +819,7 @@ export function createInstallation({ root, beforeRemove, apiOrigin, getManifest,
         publishGame({ phase: 'preparing', message: 'Preparando Minecraft…' });
         const { manifest } = online;
         const { closed, logPath } = await startMinecraft({
-          root, ready, username, fetchPackage, preferences, lockFancyMenu, signal: check.signal, serverAddress: manifest.serverAddress, backgroundUrl: manifest.backgroundUrl,
+          root, ready, getGameIdentity, fetchPackage, preferences, lockFancyMenu, signal: check.signal, serverAddress: manifest.serverAddress, backgroundUrl: manifest.backgroundUrl,
           onProgress: (message) => publishGame({ phase: 'preparing', message }),
         });
         runningGame = check;

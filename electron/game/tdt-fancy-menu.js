@@ -1,15 +1,8 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { cp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { cp, lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import yauzl from 'yauzl';
-import { downloadFile } from '../downloads/tdt-file-download.js';
 
-const modFiles = [
-  ['fancymenu', 'Wq5SjeWM/Qx3MRra0', 'fancymenu_forge_3.7.0_MC_1.21.1.jar', 3593137, 'c8f39ab119b9f1df710fe99f9f873a8eeac6f335711aa602ba3c8fdb022dab2deab48751085c4d031a1db339a5aa502d3592001cf3e221bad52a5799b64d3202'],
-  ['konkrete', 'J81TRJWm/7AWKhwaU', 'konkrete_forge_1.9.9_MC_1.21.jar', 772587, 'cd8ee8f7bd12e744aa4fc754d0e58fecd2d0297cdf744a9f458caae830132a416930a2af3248e71063c6d5d51509739900798d70e7b299344b8060bd769b8015'],
-  ['melody', 'CVT4pFB2/dhnytTnF', 'melody_forge_1.0.10_MC_1.21.jar', 189827, 'ba52437f489662a2847b855b4267ce5a2040808e2efeccf58195566b33bbd360de1342dac4153b401c200e4c740f090f7cb8d988a3334b67f10db21f196f866e'],
-];
-const bundledModIds = new Set(modFiles.map(([id]) => id));
 const modDeclaration = /^[ \t]*\[\[mods\]\][ \t]*(?:#[^\r\n]*)?$(?<fields>[\s\S]*?)(?=^[ \t]*\[|(?![\s\S]))/gm;
 const modId = /^\s*modId\s*=\s*["']([^"']+)["']/m;
 const titleScreen = 'net.minecraft.client.gui.screens.TitleScreen';
@@ -52,7 +45,7 @@ async function loadBackground(url, fetchPackage) {
       console.warn('No se pudo cargar el fondo de la versión:', error.message);
     }
   }
-  return decode(await readMenuImage('fondo.png'));
+  return null;
 }
 
 async function readIfPresent(path) {
@@ -64,41 +57,9 @@ async function readIfPresent(path) {
   }
 }
 
-async function readMenuImage(filename) {
-  return await readIfPresent(new URL(`../../public/img/${filename}`, import.meta.url))
-    ?? readFile(new URL(`../../dist/img/${filename}`, import.meta.url));
-}
-
-export function describeFancyMenuMods(minecraftVersion) {
-  return minecraftVersion === '1.21.1' ? modFiles.map(([, , fileName, sizeBytes]) => ({ fileName, sizeBytes })) : [];
-}
-
-export async function getFancyMenuMods({ forge, resourcePath, fetchPackage }) {
-  if (forge.minecraft !== '1.21.1') return [];
-  const cache = join(resourcePath, 'tdt-menu');
-  await mkdir(cache, { recursive: true });
-  const signal = AbortSignal.timeout(120_000);
-  return Promise.all(modFiles.map(async ([, id, filename, size, checksum]) => {
-    const file = join(cache, filename);
-    const previous = await readIfPresent(file);
-    if (previous?.length !== size || createHash('sha512').update(previous).digest('hex') !== checksum) {
-      const [project, release] = id.split('/');
-      const url = new URL(`https://cdn.modrinth.com/data/${project}/versions/${release}/${filename}`);
-      const temporary = `${file}.${randomUUID()}.tmp`;
-      try {
-        await downloadFile(fetchPackage, url, temporary, { sizeBytes: size, checksum, checksumAlgorithm: 'sha512' }, signal, () => {});
-        await rename(temporary, file);
-      } finally {
-        await rm(temporary, { force: true });
-      }
-    }
-    return { name: 'mods/' + filename, path: file, size };
-  }));
-}
-
 export async function isFancyMenuMod(path) {
   const filename = path.split(/[\\/]/).at(-1).toLowerCase();
-  if (modFiles.some(([, , bundledName]) => bundledName.toLowerCase() === filename)) return true;
+  if (/^fancymenu[-_]/i.test(filename)) return true;
   const zip = await yauzl.openPromise(path, { lazyEntries: true, autoClose: false }).catch(() => null);
   if (!zip) return false;
   try {
@@ -108,7 +69,7 @@ export async function isFancyMenuMod(path) {
       for await (const chunk of await zip.openReadStreamPromise(entry)) chunks.push(chunk);
       const metadata = Buffer.concat(chunks).toString('utf8');
       return Array.from(metadata.matchAll(modDeclaration), match => modId.exec(match.groups.fields)?.[1])
-        .some(id => bundledModIds.has(id));
+        .some(id => id === 'fancymenu');
     }
     return false;
   } finally {
@@ -121,14 +82,13 @@ export function canJoinFromFancyMenu(address) {
   return typeof address === 'string' && /^[a-z0-9.-]+(?::\d{1,5})?$/i.test(address);
 }
 
-async function readMenuTemplate(filename) {
-  const template = await readIfPresent(new URL(`../../public/fancymenu/${filename}`, import.meta.url))
-    ?? await readFile(new URL(`../../dist/fancymenu/${filename}`, import.meta.url));
+async function readMenuTemplate(layouts, filename) {
+  const template = await readFile(join(layouts, filename));
   return template.toString('utf8').replaceAll('\r\n', '\n');
 }
 
-async function layoutFor(address) {
-  const layout = await readMenuTemplate('tdtl-main.txt');
+async function layoutFor(layouts, address, replaceBackground) {
+  const layout = await readMenuTemplate(layouts, 'tdtl-main.txt');
   const direct = canJoinFromFancyMenu(address);
   const action = direct ? 'joinserver' : 'opengui';
   const target = direct ? address : multiplayerScreen;
@@ -147,6 +107,7 @@ async function layoutFor(address) {
     : block.replace(legacy, '').replace(/}$/, `  buttonaction = ${action}\n  value = ${target}\n}`);
   const background = /^menu_background[ \t]*\{([\s\S]*?)^\}/m;
   const updated = layout.replace(block, () => configured);
+  if (!replaceBackground) return updated;
   const image = `  background_type = image\n  image_path = [source:local]${assetFolder}/fondo.png\n`;
   return background.test(updated)
     ? updated.replace(background, (_, fields) => `menu_background {\n${image}${fields.replace(/^[ \t]*(?:background_type|image_path)[ \t]*=.*\n/gm, '').replace(/^\n/, '')}}`)
@@ -189,7 +150,7 @@ async function configureDisconnectScreen(configuration, layouts, enabled) {
   title = Tierra de Todos
   allow_esc = false
 }\n`;
-    const template = await readMenuTemplate('tdt-return-to-menu.txt');
+    const template = await readMenuTemplate(layouts, 'tdt-return-to-menu.txt');
     const identifier = /(^layout-meta[ \t]*\{[^}]*?^[ \t]*identifier[ \t]*=[ \t]*)[^\n]+/m;
     if (!identifier.test(template)) throw new Error('La plantilla de regreso de FancyMenu requiere un identificador de pantalla.');
     await updateFile(layout, template.replace(identifier, (_, prefix) => prefix + disconnectScreen));
@@ -227,20 +188,32 @@ export async function configureFancyMenu(gamePath, address, backgroundUrl, fetch
       options += `\n${heading}\n\n${line}\n`;
     }
   }
-  const [layout, background] = await Promise.all([layoutFor(address), loadBackground(backgroundUrl, fetchPackage)]);
-  for (const directory of ['public', 'dist']) {
-    try {
-      await cp(new URL(`../../${directory}/fancymenu/assets/`, import.meta.url), assets, { recursive: true });
-      break;
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-    }
-  }
+  const background = backgroundUrl ? await loadBackground(backgroundUrl, fetchPackage) : null;
+  const layout = await layoutFor(layouts, address, Boolean(background));
   if (background) await updateFile(join(assets, 'fondo.png'), background);
   await Promise.all([
     configureDisconnectScreen(configuration, layouts, canJoinFromFancyMenu(address)),
     updateFile(optionsPath, options),
     updateFile(join(layouts, 'tdtl-main.txt'), layout),
-    readMenuImage('tdtLine.png').then(data => updateFile(join(assets, 'logo.png'), data)),
   ]);
+}
+
+export async function stageFancyMenu(gamePath, menuPath) {
+  const config = join(gamePath, 'config');
+  await mkdir(config, { recursive: true });
+  if (!(await lstat(config)).isDirectory()) throw new Error('La carpeta de configuración no es válida.');
+  const target = join(config, 'fancymenu');
+  if (!menuPath) {
+    await rm(target, { recursive: true, force: true });
+    return;
+  }
+  const source = join(menuPath, 'files', 'config', 'fancymenu');
+  const staging = join(config, '.tdt-fancymenu-' + randomUUID());
+  try {
+    await cp(source, staging, { recursive: true, errorOnExist: true, force: false });
+    await rm(target, { recursive: true, force: true });
+    await rename(staging, target);
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
 }

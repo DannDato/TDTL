@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('launcher', {
     return () => ipcRenderer.removeListener('launcher:tickets:changed', listener);
   },
   listCaptures: () => ipcRenderer.invoke('launcher:captures:list'),
+  saveCapture: (id) => ipcRenderer.invoke('launcher:captures:save', id),
   onCapturesChanged: (callback) => {
     const listener = () => callback();
     ipcRenderer.on('launcher:captures:changed', listener);
@@ -44,7 +45,7 @@ contextBridge.exposeInMainWorld('launcher', {
   removeInstallation: (profile) => ipcRenderer.invoke('launcher:installation:remove', profile),
   playGame: (profile) => ipcRenderer.invoke('launcher:game:play', profile),
   getGameStatus: () => ipcRenderer.invoke('launcher:game:get-status'),
-  getPreferences: () => ipcRenderer.invoke('launcher:preferences:get'),
+  getPreferences: (checkPublication = true) => ipcRenderer.invoke('launcher:preferences:get', checkPublication),
   setPreferences: (value) => ipcRenderer.invoke('launcher:preferences:set', value),
   getCredential: () => ipcRenderer.invoke('launcher:credential:get'),
   getProgress: () => ipcRenderer.invoke('launcher:progress:get'),

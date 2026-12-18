@@ -11,10 +11,15 @@ files:
   - src/shared/installation-profiles.js
   - src/shared/launcher-preferences.js
   - '!**/.env*'
+extraResources:
+  - from: public/img/tdtl-icon.ico
+    to: tdt-icon.ico
 win:
   target: nsis
-  icon: public/img/tdtl-icon.png
+  icon: public/img/tdtl-icon.ico
   artifactName: 'TDT-Setup-${version}.${ext}'
+  signAndEditExecutable: true
+  forceCodeSigning: false
 nsis:
   oneClick: false
   perMachine: true

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { copyFile, lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { defaultLauncherPreferences, gameKeySets, gameLanguages } from '../../src/shared/launcher-preferences.js';
 import { fileCrc32, getSafeParts } from '../install/tdt-package-files.js';
 
 const includedDirectories = new Set(['mods', 'config', 'defaultconfigs', 'resourcepacks', 'shaderpacks', 'kubejs', 'scripts']);
@@ -35,7 +36,7 @@ async function publishFile(target, write) {
   }
 }
 
-export async function setMinecraftLaunchOptions(gamePath, { fullscreen, width, height }) {
+export async function setMinecraftLaunchOptions(gamePath, { fullscreen, width, height }, preferences = defaultLauncherPreferences) {
   const target = join(gamePath, 'options.txt');
   const stat = await inspect(target);
 
@@ -44,20 +45,26 @@ export async function setMinecraftLaunchOptions(gamePath, { fullscreen, width, h
   const current = stat ? await readFile(target, 'utf8') : '';
   const newline = current.includes('\r\n') ? '\r\n' : '\n';
   
-  const settings = { 
-    skipMultiplayerWarning: true, 
-    overrideWidth: width, 
-    overrideHeight: height 
+  const keySet = gameKeySets[preferences.keySet] ?? gameKeySets[defaultLauncherPreferences.keySet];
+  const language = Object.hasOwn(gameLanguages, preferences.language) ? preferences.language : defaultLauncherPreferences.language;
+  const musicVolume = Number.isInteger(preferences.musicVolume) && preferences.musicVolume >= 0 && preferences.musicVolume <= 100
+    ? preferences.musicVolume : defaultLauncherPreferences.musicVolume;
+  const settings = {
+    skipMultiplayerWarning: true,
+    fullscreen,
+    overrideWidth: width,
+    overrideHeight: height,
+    lang: language,
+    soundCategory_music: musicVolume / 100,
+    "key_key.sprint": "key.keyboard.left." + keySet.sprint,
+    "key_key.sneak": "key.keyboard.left." + keySet.sneak,
   };
-  const defaults = { 
-    guiScale: 2, 
-    soundCategory_music: 0.0 
-  };
+  const defaults = { guiScale: 2 };
 
   let updated = current;
   for (const [name, value] of Object.entries({ ...settings, ...defaults })) {
     const setting = `${name}:${value}`;
-    const key = new RegExp(`^${name}:[^\\r\\n]*`, 'gm');
+    const key = new RegExp(`^${name.replaceAll(".", "\\.")}:[^\\r\\n]*`, 'gm');
     updated = key.test(updated)
       ? (Object.hasOwn(defaults, name) ? updated : updated.replace(key, setting))
       : updated + (updated && !updated.endsWith('\n') ? newline : '') + setting + newline;
@@ -80,13 +87,16 @@ export function visualMod(entry) {
   return { fileName: relative.slice(1).join('/'), sizeBytes: entry.size, crc32: entry.crc32 };
 }
 
-export async function prepareModpack({ packagePath, gamePath, manifestId, visualId = manifestId, sharedMods = [], baseMods = [], replacesMod, verifyMods = false, signal }) {
+export async function prepareModpack({ packagePath, gamePath, manifestId, visualId = manifestId, sharedMods = [], replacesMod, verifyMods = false, signal }) {
   const inventory = JSON.parse(await readFile(join(packagePath, 'files.json'), 'utf8'));
   const files = new Map();
+  let recognized = false;
   for (const file of inventory) {
     const source = getSafeParts(file.name);
     const relative = modpackPath(source);
     if (relative.length < 2 || !includedDirectories.has(relative[0])) continue;
+    recognized = true;
+    if (relative[0] === 'config' && relative[1]?.toLowerCase() === 'fancymenu') continue;
     const name = relative.join('/');
     const key = name.toLowerCase();
     if (files.has(key)) throw new Error('El modpack contiene dos archivos para la misma ruta.');
@@ -97,15 +107,13 @@ export async function prepareModpack({ packagePath, gamePath, manifestId, visual
   }
   for (const file of sharedMods) {
     const key = file.name.toLowerCase();
-    if (files.has(key) || (replacesMod && await replacesMod(file.path))) {
+    if (files.has(key)) {
       throw new Error('El mod común ' + file.name + ' ya forma parte del ZIP visual o del launcher.');
     }
     files.set(key, { ...file, relative: getSafeParts(file.name), jar: true });
   }
-  for (const file of baseMods) {
-    files.set(file.name.toLowerCase(), { ...file, relative: getSafeParts(file.name), jar: true });
-  }
-  if (inventory.length && !files.size) throw new Error('El ZIP no contiene mods ni carpetas de configuración reconocidas.');
+
+  if (inventory.length && !recognized && !files.size) throw new Error('El ZIP no contiene mods ni carpetas de configuración reconocidas.');
 
   await mkdir(gamePath, { recursive: true });
   if (!(await lstat(gamePath)).isDirectory()) throw new Error('La carpeta de la instancia no es válida.');

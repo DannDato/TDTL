@@ -1,6 +1,7 @@
-import { app, BrowserWindow, Notification, Menu, Tray, dialog, ipcMain, net, protocol, screen, shell } from 'electron';
+import { app, BrowserWindow, Notification, Menu, Tray, dialog, ipcMain, nativeImage, net, protocol, screen, shell } from 'electron';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { existsSync, mkdirSync } from 'node:fs';
+import { copyFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { detectGraphicsVendor, graphicsVendorForProfile } from '../../src/shared/graphics-modes.js';
@@ -28,7 +29,8 @@ const builtPage = new URL('../../dist/index.html', import.meta.url);
 const loadBuilt = app.isPackaged || process.argv.includes('--built');
 const icon = fileURLToPath(new URL(app.isPackaged ? '../../dist/img/tdtl-icon.png' : '../../public/img/tdtl-icon.png', import.meta.url));
 
-if (process.platform === 'win32') app.setAppUserModelId('com.dannprod.tdtl');
+const windowsAppId = app.isPackaged ? 'com.dannprod.tdtl' : 'com.dannprod.tdtl.dev';
+if (process.platform === 'win32') app.setAppUserModelId(windowsAppId);
 
 // Keep the existing profile and session when changing the visible product name.
 if (!app.commandLine.hasSwitch('user-data-dir')) {
@@ -142,7 +144,7 @@ async function getGameManifest(profile, signal) {
   const mode = preferences.get().graphicsMode;
   const detected = profile === 'calidad' && mode === 'auto' ? await graphicsVendor() : null;
   const vendor = graphicsVendorForProfile(profile, mode, detected);
-  const query = new URLSearchParams({ format: '2' });
+  const query = new URLSearchParams({ format: '3' });
   if (vendor) query.set('gpu', vendor);
   const key = vendor ?? 'generic';
   try {
@@ -275,6 +277,19 @@ handleLauncherCall('launcher:captures:list', async () => {
   await screenshots.collect();
   return screenshots.list();
 });
+handleLauncherCall('launcher:captures:save', async (win, id) => {
+  if (!win || typeof id !== 'string') throw new Error('Captura inválida.');
+  const source = await screenshots.resolveImage(id);
+  if (!source) throw new Error('La captura ya no está disponible.');
+
+  const timestamp = new Date(Number(id.split('-')[1])).toISOString().slice(0, 19).replaceAll(':', '-');
+  const { canceled, filePath } = await dialog.showSaveDialog(win, {
+    title: 'Guardar captura',
+    defaultPath: join(app.getPath('downloads'), 'TDT-' + timestamp + '.png'),
+    filters: [{ name: 'Imagen PNG', extensions: ['png'] }],
+  });
+  if (!canceled && filePath) await copyFile(source, filePath);
+}, true);
 handleLauncherCall('launcher:installation:details', (profile) => installation.details(profile));
 handleLauncherCall('launcher:installation:list', () => installation.list());
 handleLauncherCall('launcher:installation:remove', (profile) => installation.remove(profile));
@@ -288,7 +303,7 @@ async function settingsWithHardware(checkPublication = false) {
   }
   return { ...current, maxMemoryGiB: maxGameMemoryGiB(), detectedGraphics, publishedGraphics: publishedGraphics.get(key) ?? null };
 }
-handleLauncherCall('launcher:preferences:get', () => settingsWithHardware(true));
+handleLauncherCall('launcher:preferences:get', (checkPublication = true) => settingsWithHardware(checkPublication === true));
 handleLauncherCall('launcher:preferences:set', async value => {
   const previous = preferences.get().graphicsMode;
   if (value?.graphicsMode !== undefined && value.graphicsMode !== previous) installation.ensureGraphicsChangeAllowed();
@@ -312,10 +327,10 @@ handleLauncherCall('launcher:progress:get', async () => {
 handleLauncherCall('launcher:game:play', async (profile) => {
   if (logoutInProgress) throw new Error('TDT está cerrando la sesión.');
   const attempt = logoutAttempt;
-  const user = await requireActiveAccount();
+  await requireActiveAccount();
   if (logoutInProgress || attempt !== logoutAttempt) throw new Error('La sesión cambió. Vuelve a iniciar sesión para jugar.');
   if (quitting) throw new Error('TDT se está cerrando.');
-  return installation.play(user.username, profile, preferences.get());
+  return installation.play(profile, preferences.get(), (signal) => requestAuthenticated('/launcher/game-identity', signal, {}));
 });
 
 function applyGameWindowAction(phase) {
@@ -395,7 +410,7 @@ function createLauncherTray() {
 const createWindow = () => {
   const workArea = screen.getPrimaryDisplay().workArea;
   const width = Math.round(workArea.width * 0.70);
-  const height = Math.round(workArea.height * 0.85);
+  const height = Math.round(workArea.height * 0.89);
   const win = new BrowserWindow({
     width,
     height,
@@ -408,8 +423,17 @@ const createWindow = () => {
     webPreferences: {
       preload: fileURLToPath(new URL('./preload.cjs', import.meta.url))
     },
-    icon,
+    icon: process.platform === 'win32' ? nativeImage.createFromPath(icon).resize({ width: 48, height: 48 }) : icon,
   })
+  if (process.platform === 'win32' && app.isPackaged) {
+    const executable = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+    win.setAppDetails({
+      appId: windowsAppId,
+      appIconPath: join(process.resourcesPath, 'tdt-icon.ico'),
+      relaunchCommand: '"' + executable + '"',
+      relaunchDisplayName: 'TDT',
+    });
+  }
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (URL.canParse(url)) {
       const destination = new URL(url);

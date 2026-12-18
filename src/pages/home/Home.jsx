@@ -1,4 +1,4 @@
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { NavLink, Outlet, useMatch, useNavigate } from "react-router";
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import LoadingSpinner from "../../elements/LoadingSpinner.jsx";
 import LauncherFooter from "./LauncherFooter.jsx";
@@ -26,8 +26,12 @@ const actionLabels = {
 export default function Home({ user, loggingOut, logout, onReloadBlockedChange }) {
   const installation = useInstallation();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
-  const isHome = pathname === "/";
+  const isHome = Boolean(useMatch("/"));
+  const isProgress = Boolean(useMatch("/progreso"));
+  const isGallery = Boolean(useMatch("/capturas"));
+  const isSettings = Boolean(useMatch("/ajustes"));
+  const showCredential = isHome || isProgress || isGallery;
+  const showInstallations = isHome || isSettings;
   const installationsPanel = useRef(null);
   const [homePanelHeight, setHomePanelHeight] = useState(null);
   const [profilePrompt, setProfilePrompt] = useState(false);
@@ -59,6 +63,13 @@ export default function Home({ user, loggingOut, logout, onReloadBlockedChange }
   const [settingsError, setSettingsError] = useState(null);
   const [settingsAttempt, setSettingsAttempt] = useState(0);
   const hasSettingsBridge = typeof window.launcher?.getHomeSettings === "function";
+  const publicSections = hasSettingsBridge && !settingsError ? showSections : false;
+  const hasMainContent = !isHome || publicSections !== false || showInstallationProgress;
+  const columns = isHome && hasMainContent
+    ? "min-[761px]:grid-cols-[18.216rem_minmax(0,1fr)] min-[1041px]:grid-cols-[18.216rem_minmax(0,1fr)_minmax(14rem,26%)]"
+    : showCredential
+      ? "min-[761px]:grid-cols-[18.216rem_minmax(0,1fr)]"
+      : isSettings ? "min-[761px]:grid-cols-[minmax(0,1fr)_minmax(15rem,30%)]" : "";
 
   useLayoutEffect(() => {
     if (!isHome) return;
@@ -97,6 +108,7 @@ export default function Home({ user, loggingOut, logout, onReloadBlockedChange }
   async function launchAction() {
     if (actionDisabled || launchPending.current) return;
     if (needsProfile) {
+      if (!showInstallations) navigate("/ajustes");
       setProfilePrompt(true);
       return;
     }
@@ -106,7 +118,7 @@ export default function Home({ user, loggingOut, logout, onReloadBlockedChange }
     }
     if (phase !== "current") {
       setGame({ phase: "idle" });
-      if (pathname !== "/") navigate("/");
+      if (!isHome) navigate("/");
       await installation.install(profile);
       return;
     }
@@ -203,7 +215,7 @@ export default function Home({ user, loggingOut, logout, onReloadBlockedChange }
               aria-busy={actionLoading}
               data-action={phase === "uninstalled" || phase === "update" ? "install" : undefined}
               data-profile-prompt={needsProfile || undefined}
-              aria-controls={needsProfile ? "installation-card" : undefined}
+              aria-controls={needsProfile && showInstallations ? "installation-card" : undefined}
               onClick={launchAction}>
               {actionLoading ? <LoadingSpinner /> : phase === "current" && !gameActive && <span aria-hidden="true">▶</span>} {actionLabel}
             </button>
@@ -226,10 +238,10 @@ export default function Home({ user, loggingOut, logout, onReloadBlockedChange }
           <NavLink className={tabClass} to="/ajustes"><span aria-hidden="true">⚙</span> Ajustes</NavLink>
         </nav>
       </div>
-      {!hasSettingsBridge && (
+      {isHome && !hasSettingsBridge && (
         <p className="text-(--muted) text-[.72rem]" role="status">Abre o reinicia TDT en Electron para cargar las secciones públicas.</p>
       )}
-      {settingsError && (
+      {isHome && settingsError && (
         <div className="text-(--muted) text-[.72rem]">
           <p role="status">
             {settingsError === "restart"
@@ -241,27 +253,27 @@ export default function Home({ user, loggingOut, logout, onReloadBlockedChange }
           )}
         </div>
       )}
-      <div className="group/body mb-6 grid min-w-0 grid-cols-1 gap-3 min-[761px]:grid-cols-[18.216rem_minmax(0,1fr)]
-        min-[1041px]:grid-cols-[18.216rem_minmax(0,1fr)_minmax(14rem,26%)]" data-home={isHome}
+      <div className={`group/body mb-6 grid min-w-0 grid-cols-1 gap-3 ${columns}`} data-home={isHome}
         style={homePanelHeight ? { "--home-panel-height": homePanelHeight + "px" } : undefined}>
-        <HeroCredential username={user.username} loggingOut={loggingOut} logout={logout} />
-        <div className="min-w-0 group-data-[home=true]/body:grid">
-          <Outlet context={{ installation, gameActive, loggingOut, showInstallationProgress,
-            showSections: hasSettingsBridge && !settingsError ? showSections : false }} />
-        </div>
-        <aside ref={installationsPanel} className="relative min-w-0 group-data-[home=true]/body:grid
-          group-data-[home=false]/body:before:absolute
-          group-data-[home=false]/body:before:inset-0
-          group-data-[home=false]/body:before:content-['']
-          group-data-[home=false]/body:before:pointer-events-none
-          group-data-[home=false]/body:before:rounded-[13px]
-          group-data-[home=false]/body:before:[background:radial-gradient(circle,_rgb(255_255_255_/_.11)_1.15px,_transparent_1.15px)_0_0_/_9px_9px]
-          group-data-[home=false]/body:before:[mask-image:linear-gradient(#000,_rgb(0_0_0_/_.7)_60%,_transparent)]
-          min-[761px]:max-[1041px]:col-span-full
-          max-[761px]:group-data-[home=false]/body:before:hidden" aria-label="Panel de instalación">
-          <InstallationStatus {...installation} gameActive={gameActive} game={game} loggingOut={loggingOut}
-            profilePrompt={profilePrompt} setProfilePrompt={setProfilePrompt} />
-        </aside>
+        {showCredential && <HeroCredential username={user.username} loggingOut={loggingOut} logout={logout} />}
+        {hasMainContent && (
+          <div className="min-w-0 group-data-[home=true]/body:grid">
+            <Outlet context={{ installation, gameActive, loggingOut, showInstallationProgress, showSections: publicSections }} />
+          </div>
+        )}
+        {showInstallations && (
+          <aside ref={installationsPanel}
+            className={`relative min-w-0 group-data-[home=true]/body:grid
+              group-data-[home=false]/body:before:absolute group-data-[home=false]/body:before:inset-0
+              group-data-[home=false]/body:before:rounded-[13px] group-data-[home=false]/body:before:pointer-events-none
+              group-data-[home=false]/body:before:[background:radial-gradient(circle,_rgb(255_255_255_/_.11)_1.15px,_transparent_1.15px)_0_0_/_9px_9px]
+              group-data-[home=false]/body:before:[mask-image:linear-gradient(#000,_rgb(0_0_0_/_.7)_60%,_transparent)]
+              max-[760px]:before:hidden ${isHome && hasMainContent ? "min-[761px]:max-[1040px]:col-span-full" : ""}`}
+            aria-label="Panel de instalación">
+            <InstallationStatus {...installation} gameActive={gameActive} game={game} loggingOut={loggingOut}
+              profilePrompt={profilePrompt} setProfilePrompt={setProfilePrompt} />
+          </aside>
+        )}
       </div>
       <LauncherFooter />
     </div>

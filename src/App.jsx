@@ -9,6 +9,7 @@ import News from "./pages/home/News.jsx";
 import { NewsSkeleton } from "./pages/home/HomeSkeleton.jsx";
 import Login from "./pages/auth/Login.jsx";
 import Settings from "./pages/settings/Settings.jsx";
+import GameSetup from "./pages/settings/GameSetup.jsx";
 import Gallery from './pages/gallery/Gallery.jsx';
 import Progress from "./pages/progress/Progress.jsx";
 
@@ -82,6 +83,9 @@ function LauncherApp() {
   const confirmLogout = useRef(null);
   const [gameActive, setGameActive] = useState(false);
   const [logoutError, setLogoutError] = useState("");
+  const [initialPreferences, setInitialPreferences] = useState(null);
+  const [preferencesError, setPreferencesError] = useState("");
+  const [preferencesAttempt, setPreferencesAttempt] = useState(0);
 
   function requestLogout() {
     if (!user || loggingOut || confirmLogout.current.open) return;
@@ -142,6 +146,18 @@ function LauncherApp() {
     };
   }, []);
 
+  useEffect(() => {
+    if (user?.status !== "ACTIVE") return;
+    let active = true;
+    setPreferencesError("");
+    window.launcher.getPreferences(false).then(value => {
+      if (active) setInitialPreferences(value);
+    }).catch(() => {
+      if (active) setPreferencesError("No se pudo cargar la configuración de Minecraft.");
+    });
+    return () => { active = false; };
+  }, [user?.status, preferencesAttempt]);
+
   const username = user?.username;
   useEffect(() => {
     if (!username) confirmLogout.current?.close();
@@ -171,6 +187,15 @@ function LauncherApp() {
     screen = <AccountStatus user={user} loggingOut={loggingOut} onRefresh={(profile) => setUser(current =>
       current?.username === username ? profile : current
     )} onLogout={requestLogout} />;
+  } else if (user && !initialPreferences) {
+    screen = <main className="launcher-session-check" aria-busy={!preferencesError}>
+      {preferencesError ? <section className="launcher-card card-content">
+        <p role="alert">{preferencesError}</p>
+        <button className="quiet-button" type="button" onClick={() => setPreferencesAttempt(value => value + 1)}>Reintentar</button>
+      </section> : <LoadingStatus>Cargando ajustes…</LoadingStatus>}
+    </main>;
+  } else if (user && !initialPreferences.setupCompleted) {
+    screen = <GameSetup preferences={initialPreferences} onComplete={setInitialPreferences} />;
   } else if (user === undefined) {
     screen = <main className="launcher-session-check" aria-busy="true"><LoadingStatus>Comprobando sesión…</LoadingStatus></main>;
   } else {

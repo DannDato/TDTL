@@ -130,11 +130,11 @@ export function createTdtAuth(request, store, authorizeInBrowser, { watchSession
   return {
     getUser,
     getSupportToken: () => session && (session.expiresAt === null || session.expiresAt > Date.now()) ? session.token : null,
-    async requestAuthenticated(path, signal) {
+    async requestAuthenticated(path, signal, json) {
       if (!await getUser() || !session) {
         throw Object.assign(new Error('Inicia sesión en TierraDeTodos.'), { status: 401 });
       }
-      return request(path, { headers: { Authorization: `Bearer ${session.token}` }, signal });
+      return request(path, { headers: { Authorization: `Bearer ${session.token}` }, signal, json });
     },
     webLogin: () => run(async () => {
       webAttempt = new AbortController();

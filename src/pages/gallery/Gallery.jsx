@@ -1,10 +1,37 @@
 import { LoadingStatus } from "../../elements/LoadingSpinner.jsx";
 import { useEffect, useRef, useState } from "react";
-import { Images, X } from "lucide-react";
+import { Download, Images, X } from "lucide-react";
 import { installationProfiles } from "../../shared/installation-profiles.js";
 
 const dateFormat = new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeStyle: "short" });
 const imageUrl = image => "tdt-captura://galeria/" + image.id;
+
+function DownloadCapture({ image }) {
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function save() {
+    setSaving(true);
+    setFailed(false);
+    try {
+      await window.launcher.saveCapture(image.id);
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <button type="button" className="capture-action capture-download" onClick={save} disabled={saving}
+        aria-label="Descargar captura" title="Descargar captura">
+        <Download size={18} aria-hidden="true" />
+      </button>
+      {failed && <span className="capture-save-error" role="alert">No se pudo guardar la captura.</span>}
+    </>
+  );
+}
 
 function Preview({ image, onClose }) {
   const dialog = useRef(null);
@@ -15,9 +42,9 @@ function Preview({ image, onClose }) {
       onClick={event => { if (event.target === event.currentTarget) onClose(); }}
       aria-label="Captura ampliada">
       <div>
-        <button type="button" onClick={onClose} aria-label="Cerrar vista ampliada" autoFocus><X size={20} /></button>
+        <button type="button" className="capture-action capture-close" onClick={onClose} aria-label="Cerrar vista ampliada" autoFocus><X size={20} /></button>
         <img src={imageUrl(image)} alt="Captura de Minecraft ampliada" />
-        <p>{dateFormat.format(image.createdAt)} · {installationProfiles[image.profile]}</p>
+        <DownloadCapture image={image} />
       </div>
     </dialog>
   );
@@ -65,10 +92,13 @@ export default function Gallery() {
       {images?.length > 0 && (
         <div className="capture-masonry">
           {images.map(image => (
-            <button key={image.id} type="button" onClick={() => setSelected(image)}>
-              <img src={imageUrl(image)} alt="" loading="lazy" decoding="async" />
-              <span>{dateFormat.format(image.createdAt)} · {installationProfiles[image.profile]}</span>
-            </button>
+            <div key={image.id} className="capture-tile">
+              <button type="button" className="capture-thumbnail" onClick={() => setSelected(image)}
+                aria-label={`Ampliar captura del ${dateFormat.format(image.createdAt)} · ${installationProfiles[image.profile]}`}>
+                <img src={imageUrl(image)} alt="" loading="lazy" decoding="async" />
+              </button>
+              <DownloadCapture image={image} />
+            </div>
           ))}
         </div>
       )}

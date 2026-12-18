@@ -34,7 +34,7 @@ En Windows, la **X** manda TDT a la bandeja. Para cargar cambios en Electron, ci
 
 | Quiero cambiar… | Archivo y punto de entrada |
 | --- | --- |
-| La escala inicial, el volumen de música y otras opciones de Minecraft | [tdt-game-modpack.js](electron/game/tdt-game-modpack.js), función `setMinecraftLaunchOptions`. |
+| Preferencias iniciales de Minecraft | [launcher-preferences.js](src/shared/launcher-preferences.js); se aplican en [tdt-game-modpack.js](electron/game/tdt-game-modpack.js). |
 | Resolución, pantalla completa o modo de ventana | [launcher-preferences.js](src/shared/launcher-preferences.js), valores de `gameDisplayModes`. La elección inicial está en `defaultLauncherPreferences.displayMode`. |
 | Qué hace TDT al abrir o cerrar Minecraft | [launcher-preferences.js](src/shared/launcher-preferences.js), valores `launcherAction` y `restoreLauncher`, y [main.js](electron/launcher/main.js), función `applyGameWindowAction`. |
 | RAM automática por perfil | [tdt-game.js](electron/game/tdt-game.js), tabla `memoryTargets` y función `gameMemoryMiB`. Los valores de la tabla están en MiB. El límite de RAM manual está en [tdt-launcher-preferences.js](electron/launcher/tdt-launcher-preferences.js), función `maxGameMemoryGiB`. |
@@ -44,37 +44,44 @@ En Windows, la **X** manda TDT a la bandeja. Para cargar cambios en Electron, ci
 | Inicio de sesión y pantalla de cuenta bloqueada | [Login.jsx](src/pages/auth/Login.jsx) y [AccountStatus.jsx](src/pages/auth/AccountStatus.jsx). Las rutas y el estado de pantalla están en [App.jsx](src/App.jsx). |
 | Estilos, fondo de respaldo y barra superior | [global.css](src/assets/styles/global.css). El HTML de la barra está en [index.html](index.html) y los controles nativos se configuran en [main.js](electron/launcher/main.js), al crear `BrowserWindow`. |
 | Icono de TDT | [tdtl-icon.png](public/img/tdtl-icon.png). Lo usan la ventana, la bandeja y la configuración del instalador de Windows. |
-| Menú de Minecraft | [Plantilla de FancyMenu](public/fancymenu/tdtl-main.txt), compartida por todos los perfiles. |
+| Menú de Minecraft | Gestión > Mods y Gestión > Publicación en TierraDeTodos. Los layouts de public/fancymenu quedan como ejemplos. |
 | FAQ y tickets integrados en TDT | [tdt-support-view.js](electron/launcher/tdt-support-view.js) y [SupportView.jsx](src/pages/support/SupportView.jsx). El contenido de esas páginas se mantiene en la aplicación web de Tierra de Todos. |
 | Galería y archivo de capturas | [Gallery.jsx](src/pages/gallery/Gallery.jsx) para la vista y [tdt-screenshots.js](electron/launcher/tdt-screenshots.js) para guardar y listar las capturas. |
 
 ### Cambiar los menús de Minecraft
 
-Usa `pnpm run dev` y `pnpm run start:dev` para abrir Minecraft con los atajos de edición de FancyMenu disponibles. El instalador y `pnpm run start` activan el modo modpack, que deshabilita esos atajos y sigue usando ambos layouts. TDT aplica esta opción al abrir cada perfil.
+1. Sube FancyMenu y sus dependencias compatibles con el Forge publicado en **Gestión > Mods**.
+2. En modo desarrollo, exporta los diseños desde Minecraft y copia la carpeta config/fancymenu completa.
+3. En el ZIP conserva esta estructura:
 
-1. Abre el editor de FancyMenu en la pantalla de inicio de Minecraft y guarda el diseño con **Save As**.
-2. Copia el archivo exportado desde `config/fancymenu/customization/` sobre [public/fancymenu/tdtl-main.txt](public/fancymenu/tdtl-main.txt). Conserva el botón `tdt_join` o deja un único botón personalizado llamado **Entrar** con la acción **Join Server**.
-3. Si agregaste recursos, cópialos a `public/fancymenu/assets/`. En el diseño, referencia cada recurso mediante una ruta local. Un archivo `banner.png` usa `[source:local]config/fancymenu/assets/tdtl/banner.png`.
-4. Vuelve a abrir Minecraft desde TDT para aplicar el diseño. Si distribuyes el launcher, vuelve a compilarlo para incluir la plantilla en el instalador.
+```text
+config/
+  fancymenu/
+    customization/
+      tdtl-main.txt
+      tdt-return-to-menu.txt
+    assets/
+      tdtl/
+        logo.png
+        fondo.png
+    options.txt
+    custom_gui_screens.txt
+```
 
-Para cambiar el menú al desconectarte, copia el segundo layout exportado sobre [public/fancymenu/tdt-return-to-menu.txt](public/fancymenu/tdt-return-to-menu.txt). En ese diseño, agrega un botón **Volver al inicio** que abra `title_screen`. TDT asigna el identificador del menú de regreso y configura el reemplazo de la lista multijugador para conexiones directas.
+Los dos layouts son obligatorios. Incluye los demás archivos y recursos que use el diseño, con sus rutas relativas originales. Conserva el botón tdt_join o un único botón personalizado llamado Entrar, con acción Join Server. El layout de regreso debe tener un botón que abra title_screen. El fondo publicado sustituye el fondo del menú y TDT asigna el servidor de la publicación.
 
-TDT asigna al botón Entrar el servidor de la publicación y usa el fondo publicado para la pantalla de inicio. [fondo.png](public/img/fondo.png) es el respaldo local y [tdtLine.png](public/img/tdtLine.png) proporciona el logo base. Los nombres `fondo.png` y `logo.png` dentro de los recursos del menú están reservados.
+4. Activa FancyMenu en **Gestión > Publicación**, sube el ZIP (máximo 64 MiB comprimido y 256 MiB extraído) y publica.
+5. Si desactivas FancyMenu, la siguiente actualización retira el mod y su configuración. Sus dependencias siguen controladas en el catálogo de Mods.
 
+El launcher de desarrollo permite editar y el de producción activa modpack_mode. No hace falta recompilar TDT para cambiar los diseños publicados. Los layouts de public/fancymenu sirven como ejemplos de exportación.
 
 ### Configuración base de Minecraft
 
-Para recomendar otra escala o volumen, abre [tdt-game-modpack.js](electron/game/tdt-game-modpack.js) y busca `defaults` dentro de `setMinecraftLaunchOptions`.
+La escala inicial se define en [tdt-game-modpack.js](electron/game/tdt-game-modpack.js), en el objeto defaults de setMinecraftLaunchOptions. Actualmente se recomienda guiScale: 2; Minecraft conserva el valor existente si ya fue elegido.
 
-```js
-const defaults = { guiScale: 2, soundCategory_music: 0.0 };
-```
+En [launcher-preferences.js](src/shared/launcher-preferences.js), defaultLauncherPreferences define el modo de pantalla, idioma español de México (es_mx), música 0 % y teclas clásicas. Los valores elegidos se guardan en launcher-settings.json. La primera vez que se inicia sesión con una cuenta activa, se presenta el formulario inicial; se puede volver a ajustar desde **Ajustes > Minecraft**.
 
-- `guiScale: 2` selecciona la escala 2.
-- `soundCategory_music: 0.0` deja la música en 0 %. Para recomendar 25 %, usa `0.25`.
-- TDT agrega estos valores cuando faltan en el `options.txt` de la instancia. Una elección guardada por el jugador tiene prioridad. Para comprobar un cambio de valores iniciales, usa una instancia de prueba que aún no tenga esas claves.
-- El objeto `settings` de la misma función contiene opciones que TDT aplica en cada arranque. Ahí se sincronizan la pantalla completa y las dimensiones de ventana con **Ajustes**.
-- Para cambiar el valor que recibe un usuario al entrar por primera vez a **Ajustes** de TDT, edita `defaultLauncherPreferences` en [launcher-preferences.js](src/shared/launcher-preferences.js). Las preferencias guardadas de ese usuario conservan su valor.
+TDT sincroniza estos valores y las teclas de correr y agacharse en options.txt antes de cada ejecución, sin modificar los demás atajos personalizados. El set clásico emplea Ctrl para correr y Shift para agacharse; el alternativo invierte esas teclas.
 
 ### Qué se cambia en el dashboard
 
@@ -120,7 +127,7 @@ La URL base de la API determina el ámbito de almacenamiento. Cambiar de local a
 
 ## Generar el instalador de Windows
 
-El nombre, el icono y el destino NSIS se configuran en [electron-builder.yml](electron-builder.yml). La versión del instalador sale de [package.json](package.json).
+El nombre, el icono y el destino NSIS se configuran en [electron-builder.yml](electron-builder.yml). La versión del instalador sale de [package.json](package.json). Para cambiar el ícono de Windows, reemplaza [tdtl-icon.ico](public/img/tdtl-icon.ico) con un ICO que incluya tamaños de 16 a 256 px y vuelve a generar el instalador. El PNG sigue siendo el ícono de la ventana y la bandeja.
 
 Para compilar contra producción desde una terminal PowerShell, establece la URL antes de construir. Vite incorpora las variables `VITE_` al compilar la interfaz. El instalador excluye los archivos `.env` y el proceso principal usa las URLs públicas por defecto en una instalación normal.
 

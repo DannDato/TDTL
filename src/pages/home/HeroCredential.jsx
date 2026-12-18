@@ -43,13 +43,13 @@ export default function HeroCredential({ username, loggingOut, logout }) {
           }}>Reintentar</button>}
         </div>
       )}
-      <div className="flex flex-wrap items-baseline justify-between [gap:4px_12px] [padding:6px_4px_0] text-(--muted) text-[.75rem]">
+      {/* <div className="flex flex-wrap items-baseline justify-between [gap:4px_12px] [padding:6px_4px_0] text-(--muted) text-[.75rem]">
         <a className="py-0.5 underline underline-offset-[.2em] hover:text-[#edf3fc] focus-visible:text-[#edf3fc] focus-visible:outline focus-visible:outline-offset-[3px]" href={tdtWebsite + "/profile"} target="_blank" rel="noreferrer">Perfil</a>
         <button type="button" className="cursor-pointer py-0.5 underline underline-offset-[.2em] hover:text-[#edf3fc] focus-visible:text-[#edf3fc]
           focus-visible:outline focus-visible:outline-offset-[3px] disabled:cursor-not-allowed disabled:opacity-55" disabled={loggingOut} onClick={logout}>
           {loggingOut ? "Cerrando sesión…" : "Cerrar sesión"}
         </button>
-      </div>
+      </div> */}
     </aside>
   );
 }

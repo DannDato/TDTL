@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { getVisualId, readCommonMods } from './tdt-common-mods.js';
 import { lstat, readdir, realpath, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
@@ -68,6 +69,7 @@ export async function removeLocalInstallations(root, profile, readJson) {
   for (const manifest of remaining) {
     if (manifestId.test(manifest.manifestId)) {
       keep.add('modpack-' + getVisualId(manifest));
+      if (typeof manifest.menu?.objectKey === 'string') keep.add('menu-' + createHash('sha256').update(manifest.menu.objectKey).digest('hex'));
       for (const mod of readCommonMods(manifest)) keep.add('common-mod-' + mod.id + '.jar');
       keep.add('game-' + manifest.manifestId.toLowerCase());
     }
